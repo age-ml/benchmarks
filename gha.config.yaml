@@ -1,0 +1,10 @@
+# Regenerate with npm ci && npx gha-gen generate; do not edit the generated workflow.
+schemaVersion: 1
+name: CI
+profile: python-uv
+options:
+  os: [ubuntu-latest, windows-latest, macos-latest]
+  versions: ['3.12']
+  testTask: ci-test
+  coverageTask: ci-coverage
+renovate: false
