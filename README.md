@@ -17,7 +17,7 @@ uv run ageml-benchmarks run paper                       # --profile full for the
 uv run ageml-benchmarks report results/paper-short-ID   # rebuild the tables
 ~~~
 
-The paper campaign needs Podman and the library's worker image (`uv run poe worker-image` there),
+On macOS, `flaml` also needs `brew install libomp`. The paper campaign needs Podman and the library's worker image (`uv run poe worker-image` there),
 because source written by a model runs only in a container. Interrupting is safe: the same command
 continues with the cells that lack a result. `--system` and `--dataset` restrict a run. Each result
 folder holds `report.md`, `results.csv`, one record per cell and every AGE-ML run.
