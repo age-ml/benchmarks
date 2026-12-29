@@ -7,5 +7,5 @@ systems:
   - {name: k-means, kind: k-means}
   - {name: age-ml-template, kind: age-ml}
 profiles:
-  short: {rows: 1000, repeats: 2, folds: 3, trials: 10, max_time: 2m, max_fit_time: 30s, workers: 6}
+  short: {rows: 1000, repeats: 2, folds: 3, trials: 30, max_time: 2m, max_fit_time: 30s, workers: 6}
   full: {repeats: 5, folds: 10, trials: 100, max_time: 1h, max_fit_time: 10m, workers: 8}
