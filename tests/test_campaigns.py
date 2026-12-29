@@ -7,7 +7,7 @@ from typing import Any, ClassVar
 import pytest
 from ageml import api
 from ageml.llm import Completion, LLMRequest, ProviderError
-from offline import MODELS, TINY, OfflineBroker, PretendContainer, table
+from offline import MODELS, TINY, OfflineBroker, PretendContainer, runs_flaml, table
 from sklearn.cluster import KMeans
 
 from ageml_benchmarks import systems
@@ -63,6 +63,10 @@ def test_inconsistent_campaigns_are_refused(change: dict[str, Any], message: str
         Campaign.read(json.dumps(valid.model_dump(mode="json") | change))
 
 
+needs_flaml = pytest.mark.skipif(not runs_flaml(), reason="needs `brew install libomp`")
+
+
+@needs_flaml
 def test_supervised_systems_share_partitions_and_are_compared(data: Path, tmp_path: Path) -> None:
     declared = campaign(
         [
@@ -105,7 +109,7 @@ def job(kind: str, name: str, data: Path, tmp_path: Path) -> systems.Job:
     )
 
 
-@pytest.mark.parametrize("kind", ["constant", "flaml"])
+@pytest.mark.parametrize("kind", ["constant", pytest.param("flaml", marks=needs_flaml)])
 def test_baselines_are_scored_on_the_shared_folds(
     kind: str, data: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -1,6 +1,8 @@
 """Stand-ins for the datasets, the container and the language model."""
 
 import json
+import sys
+from importlib import import_module
 from typing import Any, ClassVar
 
 import numpy as np
@@ -20,6 +22,17 @@ TINY = {
     "max_fit_time": "20s",
     "workers": 4,
 }
+
+
+def runs_flaml() -> bool:
+    """Whether XGBoost, which FLAML imports, finds the OpenMP library that macOS lacks."""
+    if sys.platform != "darwin":
+        return True  # elsewhere a failure to load is a failure
+    try:
+        import_module("xgboost")
+    except Exception:
+        return False
+    return True
 
 
 def table(task: str, rows: int = 90) -> tuple[pd.DataFrame, str]:
