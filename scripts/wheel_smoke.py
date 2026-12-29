@@ -37,14 +37,6 @@ def main() -> int:
         raise TypeError("Project name, version and module-name must be strings")
     if not isinstance(scripts, dict) or not all(isinstance(key, str) for key in scripts):
         raise TypeError("Project scripts must be a mapping with string names")
-    # Unpublished dependencies, such as the library, are installed from the commit in the lock.
-    with (root / "uv.lock").open("rb") as stream:
-        locked = tomllib.load(stream)["package"]
-    unpublished = {}
-    for package in locked:
-        if "git" in package["source"]:
-            address, _, commit = package["source"]["git"].partition("#")
-            unpublished[package["name"]] = f"git+{address.partition('?')[0]}@{commit}"
     uv = shutil.which("uv")
     if uv is None:
         raise RuntimeError("uv must be available on PATH")
@@ -72,28 +64,6 @@ def main() -> int:
         environment = temporary / "runtime"
         working = temporary / "work"
         working.mkdir()
-        constraints = temporary / "runtime-requirements.txt"
-        run(
-            [
-                uv,
-                "export",
-                "--offline",
-                "--locked",
-                "--python",
-                sys.executable,
-                "--no-default-groups",
-                "--no-dev",
-                "--no-emit-project",
-                *(f"--no-emit-package={name}" for name in unpublished),
-                "--no-hashes",
-                "--format",
-                "requirements.txt",
-                "--output-file",
-                str(constraints),
-            ],
-            root,
-            env,
-        )
         run(
             [
                 uv,
@@ -111,25 +81,25 @@ def main() -> int:
         wheels = list(wheel_dir.glob("*.whl"))
         if len(wheels) != 1:
             raise RuntimeError(f"Expected exactly one wheel, found {len(wheels)}")
-        run([uv, "venv", "--offline", "--python", sys.executable, str(environment)], working, env)
-        executables = environment / ("Scripts" if os.name == "nt" else "bin")
-        python = executables / ("python.exe" if os.name == "nt" else "python")
+        # The lock supplies the exact runtime dependencies without consulting an index.
         run(
             [
                 uv,
-                "pip",
-                "install",
+                "sync",
                 "--offline",
+                "--locked",
                 "--python",
-                str(python),
-                "--constraints",
-                str(constraints),
-                str(wheels[0]),
-                *(f"{name} @ {source}" for name, source in unpublished.items()),
+                sys.executable,
+                "--no-default-groups",
+                "--no-install-project",
             ],
-            working,
-            env,
+            root,
+            env | {"UV_PROJECT_ENVIRONMENT": str(environment)},
         )
+        executables = environment / ("Scripts" if os.name == "nt" else "bin")
+        python = executables / ("python.exe" if os.name == "nt" else "python")
+        install = [uv, "pip", "install", "--offline", "--no-deps", "--python", str(python)]
+        run([*install, str(wheels[0])], working, env)
         probe = working / "wheel_probe.py"
         shutil.copyfile(root / "scripts" / "wheel_probe.py", probe)
         run([str(python), "-I", str(probe), distribution, version, module], working, env)

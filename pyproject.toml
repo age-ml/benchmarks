@@ -15,6 +15,10 @@ dependencies = [
     "scikit-learn>=1.10.0",
 ]
 
+[project.urls]
+Repository = "https://github.com/age-ml/benchmarks"
+Issues = "https://github.com/age-ml/benchmarks/issues"
+
 [project.scripts]
 ageml-benchmarks = "ageml_benchmarks.__main__:main"
 
