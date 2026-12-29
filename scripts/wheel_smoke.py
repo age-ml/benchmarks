@@ -37,11 +37,14 @@ def main() -> int:
         raise TypeError("Project name, version and module-name must be strings")
     if not isinstance(scripts, dict) or not all(isinstance(key, str) for key in scripts):
         raise TypeError("Project scripts must be a mapping with string names")
-    # Unpublished siblings, such as the library, are installed from their own directory.
-    siblings = {
-        name: str((root / source["path"]).resolve())
-        for name, source in config["tool"]["uv"].get("sources", {}).items()
-    }
+    # Unpublished dependencies, such as the library, are installed from the commit in the lock.
+    with (root / "uv.lock").open("rb") as stream:
+        locked = tomllib.load(stream)["package"]
+    unpublished = {}
+    for package in locked:
+        if "git" in package["source"]:
+            address, _, commit = package["source"]["git"].partition("#")
+            unpublished[package["name"]] = f"git+{address.partition('?')[0]}@{commit}"
     uv = shutil.which("uv")
     if uv is None:
         raise RuntimeError("uv must be available on PATH")
@@ -81,7 +84,7 @@ def main() -> int:
                 "--no-default-groups",
                 "--no-dev",
                 "--no-emit-project",
-                *(f"--no-emit-package={name}" for name in siblings),
+                *(f"--no-emit-package={name}" for name in unpublished),
                 "--no-hashes",
                 "--format",
                 "requirements.txt",
@@ -122,7 +125,7 @@ def main() -> int:
                 "--constraints",
                 str(constraints),
                 str(wheels[0]),
-                *(f"{name} @ file://{path}" for name, path in siblings.items()),
+                *(f"{name} @ {source}" for name, source in unpublished.items()),
             ],
             working,
             env,

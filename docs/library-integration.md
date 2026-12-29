@@ -1,32 +1,20 @@
 # Consuming the AGE-ML library
 
-The package depends on `age-ml[imbalance]==6.0.0.dev0`, built from the sibling checkout `../age-ml`
-and installed as a wheel, never as editable source. After the library changes, run
-`uv sync --reinstall-package age-ml`. Campaigns record a digest of the installed files, so results of
-different builds never mix.
+The package depends on `age-ml[imbalance]==6.0.0.dev0`, taken from the `develop` branch of
+<https://github.com/age-ml/ageml> until the library is published; `uv.lock` names the exact commit.
+Campaigns record a digest of the installed files, so results of different builds never mix.
+
+- After the library's `develop` moves: `uv lock --upgrade-package age-ml && uv sync`, then commit
+  `uv.lock`.
+- To try library changes that are not pushed: `uv pip install ../age-ml`, then `uv run --no-sync`.
+  A plain `uv sync` returns to the locked commit.
 
 Beyond `ageml.api` the runner uses `ageml.evaluation` for partitions and scoring, so that baselines are
 measured exactly like AGE-ML, and `ageml.llm` for the ablation without a solver.
 
-## Local development before publication
-
-The ZIP places the two independent Git repositories beside each other. A first consumer slice can use an explicit version requirement and a noneditable local source:
-
-~~~toml
-[project]
-dependencies = ["age-ml==6.0.0.dev0"]
-
-[tool.uv.sources]
-age-ml = { path = "../age-ml", editable = false }
-~~~
-
-Use uv to add the dependency and generate the lock rather than copying this fragment into an existing dependency list blindly. Record the exact core commit and require a clean source tree for reproducible campaigns.
-
-This source override requires a sibling core checkout. Benchmark CI must check out that exact commit at the same relative path, which needs the repository URLs that are still to be assigned; until then, or until the library is published, CI cannot pass here.
-
 ## Stable campaigns
 
-Prefer an exact published version or an immutable built wheel. Pin its version and hash, remove the local source override, regenerate the lock through uv, and run the installed-distribution tests.
+Prefer an exact published version or an immutable built wheel. Pin its version and hash, remove the Git source from pyproject.toml, regenerate the lock through uv, and run the installed-distribution tests.
 
 Before a campaign starts, record:
 

@@ -7,7 +7,7 @@ This repository contains scientific experiments and comparisons. The AGE-ML impl
 - src/ageml_benchmarks contains the public benchmark package.
 - __init__.py exposes the distribution version and package logger.
 - __main__.py provides main() for the console script and module entry point.
-- datasets, campaigns, variants, systems, runner and report hold one step each: stored data, declared experiments, specification variants, compared systems, execution and tables.
+- datasets, campaigns, variants, jobs, systems, external, runner and report hold one step each: stored data, declared experiments, specification variants, what a system is asked and answers, compared systems, those that run as programs of their own, execution and tables.
 - resources contains packaged non-code assets, exposed through DIR_* and FILE_* Path constants.
 - tests contains offline behavior and contract tests.
 - scripts contains development and packaging checks.

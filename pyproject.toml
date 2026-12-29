@@ -82,9 +82,10 @@ show_missing = true
 python_version = "3.12"
 strict = true
 mypy_path = "tests/support"
+exclude = ["tests/support/pretend/"]
 
 [[tool.mypy.overrides]]
-module = ["sklearn.*", "flaml.*"]
+module = ["sklearn.*", "flaml.*", "hamlet.*", "utils.*"]
 ignore_missing_imports = true
 follow_imports = "skip"
 
@@ -92,12 +93,14 @@ follow_imports = "skip"
 target-version = "py312"
 line-length = 100
 src = ["src"]
+extend-exclude = ["tests/support/pretend"]  # stand-ins for other projects' files
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
 
 [tool.uv.sources]
-age-ml = { path = "../age-ml", editable = false }
+# Until the library is published. uv.lock names the exact commit.
+age-ml = { git = "https://github.com/age-ml/ageml.git", branch = "develop" }
 
 [[tool.uv.index]]
 name = "testpypi"

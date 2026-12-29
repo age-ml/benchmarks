@@ -25,6 +25,6 @@ pipeline:
     candidates:
       - {use: k_means@1, parameters: {n_clusters: {low: 2, high: 12}, n_init: [10]}}
       - {use: bisecting_k_means@1, parameters: {n_clusters: {low: 2, high: 12}}}
-      - {use: birch@1, parameters: {n_clusters: {low: 2, high: 12}, threshold: [0.1, 0.5]}}
+      - {use: birch@1, parameters: {n_clusters: {low: 2, high: 12}, threshold: [0.1, 0.25]}}
       - use: gaussian_mixture@1
         parameters: {n_components: {low: 2, high: 12}, covariance_type: [full, diag]}

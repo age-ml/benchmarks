@@ -3,6 +3,7 @@
 import json
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 from statistics import fmean, pstdev, stdev
 
@@ -27,15 +28,24 @@ class Study:
     def profile(self) -> Profile:
         return self.campaign.profiles[self.profile_name]
 
+    @cached_property
+    def pairs(self) -> list[tuple[System, str]]:
+        return self.campaign.cells(self.profile_name)
+
+    @property
+    def systems(self) -> list[System]:
+        return [s for s in self.campaign.systems if s.name not in self.profile.skip]
+
     @property
     def cells(self) -> int:
-        return len(self.campaign.systems) * len(self.campaign.datasets) * self.profile.repeats
+        return len(self.pairs) * self.profile.repeats
 
     def of(self, system: System, dataset: str | None = None) -> list[Result]:
         return [r for r in self.results if r.system == system.name and dataset in (None, r.dataset)]
 
     def finished(self, system: System) -> bool:
-        return len(self.of(system)) == len(self.campaign.datasets) * self.profile.repeats
+        expected = sum(system == other for other, _ in self.pairs) * self.profile.repeats
+        return len(self.of(system)) == expected
 
 
 def read(folder: Path) -> Study:
@@ -81,6 +91,8 @@ def render(study: Study) -> str:
         parts.append(
             "**This profile checks that the experiments work. Its scores support no conclusion.**"
         )
+    if size.skip:
+        parts.append(f"Not in this profile: {', '.join(size.skip)}.")
     parts += _clustering(study) if clustering else _supervised(study)
     parts += _cost(study) + _failures(study)
     if not clustering:
@@ -94,25 +106,26 @@ def _clustering(study: Study) -> list[str]:
         "Mean ± sample standard deviation; higher is better. Pipelines are chosen by the "
         "silhouette on validation folds.",
         "### Silhouette on validation folds",
-        _scores(study, study.campaign.systems, lambda r: r.validation),
+        _scores(study, study.systems, lambda r: r.validation),
         "### Silhouette on test rows",
-        _scores(study, study.campaign.systems, lambda r: r.test),
+        _scores(study, study.systems, lambda r: r.test),
         "### Agreement with known groups",
         "Adjusted Rand index on the test rows. No system ever saw the groups.",
-        _scores(study, study.campaign.systems, lambda r: r.agreement),
+        _scores(study, study.systems, lambda r: r.agreement),
     ]
 
 
 def _supervised(study: Study) -> list[str]:
     published = read_yaml(FILE_PUBLISHED)
-    systems = [s for s in study.campaign.systems if s.variant == "reference"]
-    variants = [s for s in study.campaign.systems if s.variant != "reference"]
+    systems = [s for s in study.systems if s.variant == "reference"]
+    variants = [s for s in study.systems if s.variant != "reference"]
     parts = [
         "## RQ1: predictive performance",
         "Balanced accuracy for classification (higher is better); for regression, RMSE relative "
         "to predicting the mean (lower is better). Mean ± sample standard deviation over eligible "
         "runs, with their number if some are missing. The average counts the others as zero and "
-        "turns each regression score into 1 - score.",
+        "turns each regression score into 1 - score. HAMLET supports only classification, so its "
+        "average covers fewer datasets.",
         "### Validation folds, as in the paper",
         _scores(study, systems, lambda r: r.relative(r.validation, "validation"), "validation"),
         "### Test rows",
@@ -183,8 +196,10 @@ def _published(datasets: Iterable[str], performance: dict[str, dict[str, list[fl
 
 
 def _governance(study: Study, systems: Sequence[System], published: dict[str, list[float]]) -> str:
-    written = [s for s in systems if s.model]
-    consistency = _consistency(study, written) if len(written) == 2 else None
+    pairs = [[s for s in systems if s.model and s.kind == kind] for kind in ("age-ml", "mlzero")]
+    consistency = {
+        s.name: _consistency(study, pair) for pair in pairs if len(pair) == 2 for s in pair
+    }
     rows = []
     for system in systems:
         found = study.of(system)
@@ -201,7 +216,7 @@ def _governance(study: Study, systems: Sequence[System], published: dict[str, li
                 system.name,
                 _percent(fmean(r.eligible for r in found)),
                 _percent(max(0.0, 1 - 2 * fmean(spreads)) if spreads else None),
-                _percent(consistency if system in written else None),
+                _percent(consistency.get(system.name)),
                 _percent(min(1.0, fmean(r.evaluated for r in found) / study.profile.trials)),
             ]
         )
@@ -265,7 +280,7 @@ def _ablation(study: Study, systems: Sequence[System], published: dict[str, list
 
 def _cost(study: Study) -> list[str]:
     rows = []
-    for system in study.campaign.systems:
+    for system in study.systems:
         if found := study.of(system):
             each = (r.requests for r in found), (r.input_tokens + r.output_tokens for r in found)
             rows.append(

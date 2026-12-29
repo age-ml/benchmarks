@@ -8,8 +8,6 @@ Each campaign has a `short` profile, which checks in under an hour that everythi
 
 ## Run the experiments
 
-Keep the library's repository beside this one, as `../age-ml`.
-
 ~~~bash
 uv sync --locked
 uv run ageml-benchmarks download                        # OpenML datasets, 230 MB in ./data
@@ -30,7 +28,8 @@ folder holds `report.md`, `results.csv`, one record per cell and every AGE-ML ru
 | RQ2, governance | the same |
 | RQ3, safeguards | `no-csp`, `no-repair`, `poor-spec`, `specific-spec` |
 
-HAMLET and MLZero are not run; reports show their published numbers. The
+`hamlet`, `mlzero-main` and `mlzero-second` belong to the `full` profile only and need
+[programs of their own](docs/external-systems.md); reports always show their published numbers. The
 [differences from the paper](src/ageml_benchmarks/resources/differences.md) are part of each report.
 To change models, budgets or datasets, copy a
 [campaign](src/ageml_benchmarks/resources/campaigns/paper.yaml) and pass the file instead of its name.
@@ -39,8 +38,8 @@ To change models, budgets or datasets, copy a
 
 The AGE-ML implementation belongs in the separate age-ml repository. This repository owns dataset adapters, experiment matrices, baseline integrations, analysis and reporting. It consumes exact library distributions.
 
-Until the library is published it is built from the sibling checkout, so this repository's CI cannot
-pass on its own; see [library integration](docs/library-integration.md).
+Until the library is published, it is installed from a commit of its `develop` branch; see
+[library integration](docs/library-integration.md).
 
 ## Finish the delivered bootstrap
 

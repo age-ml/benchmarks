@@ -1,0 +1,87 @@
+% The paper's general specification for classification, in HAMLET's language.
+% It has no counterpart for constraints between two preparation steps, nor for unlimited depth.
+step(imputation).
+step(discretization).
+step(normalization).
+step(features).
+step(rebalancing).
+step(classification).
+
+operator(imputation, simple_imputer).
+operator(imputation, iterative_imputer).
+operator(discretization, kbins).
+operator(discretization, binarizer).
+operator(normalization, power_transformer).
+operator(normalization, robust_scaler).
+operator(normalization, standard).
+operator(normalization, minmax).
+operator(features, select_k_best).
+operator(features, pca).
+operator(rebalancing, near_miss).
+operator(rebalancing, smote).
+operator(classification, dt).
+operator(classification, knn).
+operator(classification, naive_bayes).
+operator(classification, nn).
+operator(classification, rf).
+operator(classification, ada_boost).
+
+hyperparameter(simple_imputer, strategy, choice).
+hyperparameter(iterative_imputer, max_iter, choice).
+hyperparameter(kbins, n_bins, choice).
+hyperparameter(kbins, encode, choice).
+hyperparameter(kbins, strategy, choice).
+hyperparameter(binarizer, threshold, choice).
+hyperparameter(select_k_best, k, choice).
+hyperparameter(pca, n_components, choice).
+hyperparameter(near_miss, version, choice).
+hyperparameter(smote, k_neighbors, choice).
+hyperparameter(dt, max_depth, choice).
+hyperparameter(dt, min_samples_split, choice).
+hyperparameter(knn, n_neighbors, choice).
+hyperparameter(knn, weights, choice).
+hyperparameter(nn, n_hidden_layers, choice).
+hyperparameter(nn, n_neurons, choice).
+hyperparameter(nn, alpha, choice).
+hyperparameter(nn, max_iter, choice).
+hyperparameter(rf, n_estimators, choice).
+hyperparameter(rf, max_depth, choice).
+hyperparameter(ada_boost, n_estimators, choice).
+hyperparameter(ada_boost, learning_rate, choice).
+
+domain(simple_imputer, strategy, ["mean", "median"]).
+domain(iterative_imputer, max_iter, [10]).
+domain(kbins, n_bins, [10]).
+domain(kbins, encode, ["ordinal"]).
+domain(kbins, strategy, ["quantile"]).
+domain(binarizer, threshold, [0.0]).
+domain(select_k_best, k, $sizes).
+domain(pca, n_components, $sizes).
+domain(near_miss, version, [1]).
+domain(smote, k_neighbors, [5]).
+domain(dt, max_depth, [10, 1000]).
+domain(dt, min_samples_split, [2, 5]).
+domain(knn, n_neighbors, [5, 11]).
+domain(knn, weights, ["uniform", "distance"]).
+domain(nn, n_hidden_layers, [1]).
+domain(nn, n_neurons, [10, 20]).
+domain(nn, alpha, [0.001]).
+domain(nn, max_iter, [300]).
+domain(rf, n_estimators, [200]).
+domain(rf, max_depth, [20, 1000]).
+domain(ada_boost, n_estimators, [100]).
+domain(ada_boost, learning_rate, [0.1]).
+
+o1 :=> mandatory_order([imputation, discretization], classification).
+o2 :=> mandatory_order([imputation, normalization], classification).
+o3 :=> mandatory_order([imputation, features], classification).
+o4 :=> mandatory_order([imputation, rebalancing], classification).
+o5 :=> mandatory_order([normalization, features], classification).
+c1 :=> forbidden([normalization], dt).
+c2 :=> forbidden([features], dt).
+c3 :=> forbidden([normalization], rf).
+c4 :=> forbidden([normalization], naive_bayes).
+c5 :=> forbidden([normalization], ada_boost).
+c6 :=> mandatory([normalization, features], knn).
+c7 :=> mandatory([normalization], nn).
+c8 :=> forbidden([discretization], nn).

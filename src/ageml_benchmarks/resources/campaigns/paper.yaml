@@ -14,6 +14,9 @@ models:
 systems:
   - {name: constant, kind: constant}
   - {name: flaml, kind: flaml}
+  - {name: hamlet, kind: hamlet}  # classification only
+  - {name: mlzero-main, kind: mlzero, model: main}
+  - {name: mlzero-second, kind: mlzero, model: second}
   - {name: age-ml-template, kind: age-ml}  # no language model: how version 6 works by default
   - {name: age-ml-main, kind: age-ml, model: main}  # the paper's reference configuration
   - {name: age-ml-second, kind: age-ml, model: second}
@@ -23,5 +26,7 @@ systems:
   - {name: specific-spec, kind: age-ml, model: main, variant: specific}
 
 profiles:
-  short: {rows: 1000, repeats: 2, folds: 3, trials: 3, max_time: 2m, max_fit_time: 30s, workers: 6}
+  short:
+    {rows: 1000, repeats: 2, folds: 3, trials: 3, max_time: 2m, max_fit_time: 30s, workers: 6,
+     skip: [hamlet, mlzero-main, mlzero-second]}  # it checks AGE-ML, not the systems it is compared to
   full: {repeats: 5, folds: 10, trials: 30, max_time: 1h, max_fit_time: 10m, workers: 8}

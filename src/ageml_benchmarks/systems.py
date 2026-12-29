@@ -3,87 +3,25 @@
 import json
 import warnings
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
-from functools import cached_property
-from pathlib import Path
 from statistics import fmean
 from string import Template
 from typing import Any
 
-import numpy as np
-import pandas as pd
 from ageml import api
-from ageml.backends import Backend, LocalBackend
-from ageml.domain import EvaluationPlan, Partition, Record, digest
-from ageml.evaluation import LABEL_SCORERS, partition, reference
-from ageml.llm import LLM, Broker, Exchange, Journal, LLMFailure, LLMRequest
+from ageml.backends import LocalBackend
+from ageml.domain import digest
+from ageml.evaluation import reference
+from ageml.llm import Broker, Exchange, Journal, LLMFailure, LLMRequest
 from ageml.reports import RunReport
 
-from ageml_benchmarks.campaigns import METRICS, Profile, System
-from ageml_benchmarks.datasets import Dataset
+from ageml_benchmarks.external import hamlet, mlzero
+from ageml_benchmarks.jobs import Job, Outcome, Unreachable
 from ageml_benchmarks.resources import FILE_PLAN_PROMPT
 from ageml_benchmarks.variants import Draft, compose, pin, specialize
 
+__all__ = ["KINDS", "Job", "Outcome", "Unreachable"]
+
 REPAIRS = 2
-
-
-class Unreachable(Exception):
-    """The language model did not answer, which says nothing about the system under test."""
-
-
-class Outcome(Record):
-    """What one system achieved on one dataset, in the metric's own unit."""
-
-    validation: float | None = None  # mean over folds of the selected model: optimistic
-    test: float | None = None  # of the selected model, refitted on all development rows
-    agreement: float | None = None  # adjusted Rand index with known groups, on test rows
-    evaluated: int = 0  # distinct alternatives with a score
-    failed: int = 0
-    timed_out: int = 0
-    violation: str | None = None  # constraints of the general specification the winner breaks
-    failure: str | None = None  # why validation or test is missing
-    requests: int = 0
-    input_tokens: int = 0
-    output_tokens: int = 0
-    pipeline: str = ""
-    run: str | None = None  # the AGE-ML run that holds the evidence
-
-
-@dataclass(frozen=True)
-class Job:
-    system: System
-    dataset: Dataset
-    data: pd.DataFrame
-    profile: Profile
-    repeat: int
-    seed: int
-    split_seed: int
-    folder: Path
-    llm: LLM | None = None
-    backend: Backend | None = None  # where model-written source may run
-    broker: Callable[[LLM], Broker] = Broker.open
-
-    @cached_property
-    def split(self) -> Partition:
-        plan = EvaluationPlan(
-            metric=METRICS[self.dataset.task], split_seed=self.split_seed, folds=self.profile.folds
-        )
-        return partition(self.data, self.dataset.columns, self.dataset.task, plan)
-
-    @property
-    def development(self) -> pd.DataFrame:
-        return self.data.iloc[list(self.split.development)]
-
-    @property
-    def test(self) -> pd.DataFrame:
-        return self.data.iloc[list(self.split.test)]
-
-    def rows(self, positions: tuple[int, ...]) -> tuple[pd.DataFrame, "pd.Series[Any]"]:
-        chosen = self.data.iloc[list(positions)]
-        return chosen[list(self.dataset.columns.features)], chosen[self.dataset.target]
-
-    def score(self, truth: Any, labels: Any) -> float:
-        return float(LABEL_SCORERS[METRICS[self.dataset.task]](truth, labels))
 
 
 def constant(job: Job) -> Outcome:
@@ -132,16 +70,12 @@ def k_means(job: Job) -> Outcome:
 
 
 class _Folds:
-    """Gives FLAML the shared folds, as positions among the development rows."""
+    """Gives FLAML the shared folds."""
 
     shuffle = False
 
-    def __init__(self, split: Partition) -> None:
-        rows = np.asarray(split.development)
-        self.folds = [
-            (np.searchsorted(rows, f.train), np.searchsorted(rows, f.validation))
-            for f in split.folds
-        ]
+    def __init__(self, folds: list[tuple[Any, Any]]) -> None:
+        self.folds = folds
 
     def get_n_splits(self, *_: Any) -> int:
         return len(self.folds)
@@ -180,7 +114,7 @@ def flaml(job: Job) -> Outcome:
             task=job.dataset.task,
             metric=loss,
             eval_method="cv",
-            split_type=_Folds(job.split),
+            split_type=_Folds(job.positions),
             time_budget=job.profile.max_time,
             max_iter=job.profile.trials,
             n_jobs=job.profile.workers,
@@ -234,6 +168,8 @@ KINDS: dict[str, Callable[[Job], Outcome]] = {
     "constant": constant,
     "k-means": k_means,
     "flaml": flaml,
+    "hamlet": hamlet,
+    "mlzero": mlzero,
     "age-ml": age_ml,
 }
 

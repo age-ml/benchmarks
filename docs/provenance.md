@@ -26,3 +26,10 @@ included in this S0 source tree.
 Registry access was denied during preparation. The outer initializer regenerates
 uv.lock and CI and runs the required gates before making the first commit. Stale
 template-generated CI and the template's Python lock were excluded from the delivery.
+
+## Files from other projects
+
+- `tests/support/pretend/checkout/environments/mlzero/evaluate_cv.py` is an unmodified copy from
+  https://github.com/gciatto/experiments-ageml-mlzero-benchmark at 2a19170 (Apache-2.0).
+- HAMLET (https://github.com/QueueInc/HAMLET) has no license, so nothing is copied from it. The
+  stand-ins under `tests/support/pretend` were written for the tests.

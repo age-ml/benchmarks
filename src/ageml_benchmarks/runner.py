@@ -16,6 +16,7 @@ from ageml.llm import LLM, Broker
 
 from ageml_benchmarks.campaigns import METRICS, Campaign
 from ageml_benchmarks.datasets import load, sample
+from ageml_benchmarks.external import identify
 from ageml_benchmarks.systems import KINDS, Job, Outcome, Unreachable, constant
 
 __all__ = ["Result", "Unreachable", "run_campaign"]
@@ -81,6 +82,14 @@ def run_campaign(
     if unknown := {*datasets} - {*campaign.datasets}:
         raise ValueError(f"not in this campaign: {', '.join(sorted(unknown))}")
     size = campaign.profiles[profile]
+    if skipped := {*systems} & {*size.skip}:
+        raise ValueError(f"profile {profile} skips {', '.join(sorted(skipped))}")
+    cells = [
+        (system, name)
+        for system, name in campaign.cells(profile)
+        if (not systems or system.name in systems) and (not datasets or name in datasets)
+    ]
+    external = identify({system.kind for system, _ in cells})
     stored = {name: load(name, data) for name in campaign.datasets}
     record = {
         "campaign": campaign.model_dump(mode="json"),
@@ -92,6 +101,7 @@ def run_campaign(
             "python": platform.python_version(),
             "platform": platform.platform(),
             "image": backend.image if backend else None,
+            **({"external": external} if external else {}),
             "datasets": {name: dataset.sha256 for name, (dataset, _) in stored.items()},
         },
     }
@@ -103,35 +113,32 @@ def run_campaign(
         name: sample(dataset, frame, size.rows, campaign.seed)
         for name, (dataset, frame) in stored.items()
     }
-    for system in campaign.systems:
-        for name in campaign.datasets:
-            if (systems and system.name not in systems) or (datasets and name not in datasets):
+    for system, name in cells:
+        llm = campaign.models[system.model] if system.model else None
+        if llm is not None and base_url is not None:
+            llm = llm.model_copy(update={"base_url": base_url})
+        for repeat in range(size.repeats):
+            file = folder / "cells" / system.name / name / f"{repeat}.json"
+            if file.is_file():
                 continue
-            llm = campaign.models[system.model] if system.model else None
-            if llm is not None and base_url is not None:
-                llm = llm.model_copy(update={"base_url": base_url})
-            for repeat in range(size.repeats):
-                file = folder / "cells" / system.name / name / f"{repeat}.json"
-                if file.is_file():
-                    continue
-                job = Job(
-                    system=system,
-                    dataset=stored[name][0],
-                    data=frames[name],
-                    profile=size,
-                    repeat=repeat,
-                    # As in the paper: with a language model, repetitions show its variability.
-                    seed=campaign.seed + (0 if llm else repeat),
-                    split_seed=campaign.seed,
-                    folder=folder / "runs" / system.name / name / str(repeat),
-                    llm=llm,
-                    backend=backend,
-                    broker=broker,
-                )
-                result = _cell(job, name)
-                file.parent.mkdir(parents=True, exist_ok=True)
-                _write(file, result.model_dump_json(indent=2))
-                progress(result)
+            job = Job(
+                system=system,
+                dataset=stored[name][0],
+                data=frames[name],
+                profile=size,
+                repeat=repeat,
+                # As in the paper: with a language model, repetitions show its variability.
+                seed=campaign.seed + (0 if llm else repeat),
+                split_seed=campaign.seed,
+                folder=folder / "runs" / system.name / name / str(repeat),
+                llm=llm,
+                backend=backend,
+                broker=broker,
+            )
+            result = _cell(job, name)
+            file.parent.mkdir(parents=True, exist_ok=True)
+            _write(file, result.model_dump_json(indent=2))
+            progress(result)
     return folder
 
 

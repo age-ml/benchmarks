@@ -1,0 +1,20 @@
+#!/bin/sh
+# HAMLET calls `docker`. This passes its calls to Podman, adding the dataset, the shared folds and
+# limits when it starts its container, and the final test after its search.
+set -eu
+case "$1" in
+run)
+    shift
+    exec podman run --cidfile "$AGEML_ROOT/container" --network none \
+        --cpus="$AGEML_CPUS" --memory="$AGEML_MEMORY" --memory-swap="$AGEML_MEMORY" \
+        --volume "$AGEML_ROOT/data:/home/resources/datasets:ro" \
+        --volume "$AGEML_ROOT/guest:/home/guest:ro" --env PYTHONPATH=/home/guest "$@"
+    ;;
+exec)
+    podman "$@"
+    exec podman exec "$2" python /home/guest/finish.py /home
+    ;;
+*)
+    exec podman "$@"
+    ;;
+esac

@@ -26,16 +26,19 @@ type Name = Annotated[str, Field(pattern=r"^[A-Za-z0-9][\w.-]*$")]  # also names
 
 class System(Record):
     name: Name
-    kind: Literal["constant", "k-means", "flaml", "age-ml"]
+    kind: Literal["constant", "k-means", "flaml", "hamlet", "mlzero", "age-ml"]
     model: str | None = None  # the language model that writes pipelines, if any
     variant: Literal["reference", "no-csp", "no-repair", "poor", "specific"] = "reference"
 
     @model_validator(mode="after")
     def _consistent(self) -> "System":
-        if self.kind != "age-ml" and (self.model or self.variant != "reference"):
-            raise ValueError(f"{self.name}: only age-ml has models and variants")
-        if self.variant in ("no-csp", "no-repair") and self.model is None:
-            raise ValueError(f"{self.name}: {self.variant} needs a model")
+        if self.kind != "age-ml" and self.variant != "reference":
+            raise ValueError(f"{self.name}: only age-ml has variants")
+        if self.kind not in ("age-ml", "mlzero") and self.model:
+            raise ValueError(f"{self.name}: only age-ml and mlzero have models")
+        written = self.kind == "mlzero" or self.variant in ("no-csp", "no-repair")
+        if written and self.model is None:
+            raise ValueError(f"{self.name} needs a model")
         return self
 
 
@@ -49,6 +52,7 @@ class Profile(Record):
     max_time: Duration = Field(gt=0)
     max_fit_time: Duration = Field(gt=0)
     workers: int = Field(ge=1)
+    skip: tuple[Name, ...] = ()  # systems this profile leaves out
 
 
 class Campaign(Record):
@@ -71,10 +75,25 @@ class Campaign(Record):
         tasks = {DATASETS[name].task for name in self.datasets}
         if "clustering" in tasks and len(tasks) > 1:
             raise ValueError("clustering needs a campaign of its own")
-        unsuited = {"constant", "flaml"} if "clustering" in tasks else {"k-means"}
+        for profile in self.profiles.values():
+            if unknown := set(profile.skip) - set(names):
+                raise ValueError(f"a profile skips an unknown system: {', '.join(sorted(unknown))}")
+        unsuited = (
+            {"constant", "flaml", "hamlet", "mlzero"} if "clustering" in tasks else {"k-means"}
+        )
         if found := [s.name for s in self.systems if s.kind in unsuited]:
             raise ValueError(f"unsuited to these datasets: {', '.join(found)}")
         return self
+
+    def cells(self, profile: str) -> list[tuple[System, str]]:
+        """The systems of a profile, each with the datasets whose task it supports."""
+        return [
+            (system, name)
+            for system in self.systems
+            if system.name not in self.profiles[profile].skip
+            for name in self.datasets
+            if system.kind != "hamlet" or DATASETS[name].task == "classification"
+        ]
 
     @classmethod
     def read(cls, text: str) -> "Campaign":

@@ -10,7 +10,7 @@ resolution-markers = [
 [[package]]
 name = "age-ml"
 version = "6.0.0.dev0"
-source = { directory = "../age-ml" }
+source = { git = "https://github.com/age-ml/ageml.git?branch=develop#a1018b1b6a59591f978947fc1fcf2af7eb183b20" }
 dependencies = [
     { name = "jinja2" },
     { name = "numpy" },
@@ -24,36 +24,6 @@ dependencies = [
 [package.optional-dependencies]
 imbalance = [
     { name = "imbalanced-learn" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "imbalanced-learn", marker = "extra == 'imbalance'", specifier = ">=0.14.2" },
-    { name = "jinja2", specifier = ">=3.1.6" },
-    { name = "mlflow", marker = "extra == 'mlflow'", specifier = ">=3.19.0" },
-    { name = "numpy", specifier = ">=2.5.5" },
-    { name = "optuna", marker = "extra == 'tpe'", specifier = ">=5.1.0" },
-    { name = "pandas", specifier = ">=3.1.2" },
-    { name = "pydantic", specifier = ">=2.14.4" },
-    { name = "ruamel-yaml", specifier = ">=0.19.1" },
-    { name = "scikit-learn", specifier = ">=1.10.0" },
-    { name = "z3-solver", specifier = ">=5.5.0.0" },
-]
-provides-extras = ["tpe", "mlflow", "imbalance"]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "coverage", specifier = ">=7.14.0" },
-    { name = "hypothesis", specifier = ">=6.179.0" },
-    { name = "imbalanced-learn", specifier = ">=0.14.2" },
-    { name = "mlflow", specifier = ">=3.19.0" },
-    { name = "mypy", specifier = ">=2.1.0" },
-    { name = "optuna", specifier = ">=5.1.0" },
-    { name = "pandas-stubs", specifier = ">=3.1.2.261202" },
-    { name = "poethepoet", specifier = ">=0.45.0" },
-    { name = "pytest", specifier = ">=9.0.3" },
-    { name = "pytest-xdist", specifier = ">=3.9.0" },
-    { name = "ruff", specifier = ">=0.15.12" },
 ]
 
 [[package]]
@@ -87,7 +57,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "age-ml", extras = ["imbalance"], directory = "../age-ml" },
+    { name = "age-ml", extras = ["imbalance"], git = "https://github.com/age-ml/ageml.git?branch=develop" },
     { name = "flaml", extras = ["automl"], marker = "extra == 'flaml'", specifier = ">=2.8.0" },
     { name = "pandas", specifier = ">=3.1.2" },
     { name = "pydantic", specifier = ">=2.12" },
