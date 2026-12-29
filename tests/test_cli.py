@@ -1,10 +1,15 @@
 """Exercise the installed module and console entry point outside the checkout."""
 
+import json
 import shutil
 import subprocess
 import sys
 from importlib.metadata import version
 from pathlib import Path
+
+import pytest
+
+from ageml_benchmarks.__main__ import main
 
 
 def run_module(arguments: list[str], directory: Path) -> subprocess.CompletedProcess[str]:
@@ -58,3 +63,34 @@ def test_unknown_option_is_an_error(tmp_path: Path) -> None:
     result = run_module(["--unsupported-bootstrap-option"], tmp_path)
     assert result.returncode == 2
     assert "unrecognized arguments" in result.stderr
+
+
+def test_a_campaign_file_runs_and_is_reported(
+    data: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    file = tmp_path / "mine.yaml"
+    profile = {"repeats": 1, "folds": 2, "trials": 1, "max_time": "9s", "max_fit_time": "9s"}
+    declared = {
+        "name": "mine",
+        "seed": 0,
+        "datasets": ["wilt", "auto_mpg"],
+        "systems": [{"name": "constant", "kind": "constant"}],
+        "profiles": {"short": profile | {"workers": 1}},
+    }
+    file.write_text(json.dumps(declared))
+    places = ["--data", str(data), "--results", str(tmp_path / "results")]
+    assert main(["run", str(file), *places, "--dataset", "wilt"]) == 0
+    assert "1 of 2 cells" in capsys.readouterr().out
+    assert main(["run", str(file), *places]) == 0
+    assert "2 of 2 cells" in capsys.readouterr().out
+    (folder,) = (tmp_path / "results").iterdir()
+    assert (folder / "report.md").is_file() and (folder / "results.csv").is_file()
+    assert main(["report", str(folder)]) == 0
+    assert "auto_mpg" in capsys.readouterr().out
+
+
+def test_mistakes_are_explained(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["run", "clustering", "--data", str(tmp_path)]) == 2
+    assert "ageml-benchmarks download" in capsys.readouterr().err
+    assert main(["run", "nope"]) == 2
+    assert "paper" in capsys.readouterr().err

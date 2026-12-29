@@ -1,0 +1,276 @@
+"""Campaigns run every declared cell, survive failures, resume, and report honestly."""
+
+import json
+from pathlib import Path
+from typing import Any, ClassVar
+
+import pytest
+from ageml import api
+from ageml.llm import Completion, LLMRequest, ProviderError
+from offline import OfflineBroker, PretendContainer, table
+from sklearn.cluster import KMeans
+
+from ageml_benchmarks import systems
+from ageml_benchmarks.campaigns import Campaign, System, load_campaign
+from ageml_benchmarks.datasets import load, store
+from ageml_benchmarks.report import Study, read, render
+from ageml_benchmarks.runner import Unreachable, run_campaign
+
+MODELS = {
+    "main": {"provider": "ollama", "model": "one", "seed": 1, "max_attempts": 1},
+    "second": {"provider": "ollama", "model": "two", "seed": 1, "max_attempts": 1},
+}
+TINY = {
+    "repeats": 2,
+    "folds": 2,
+    "trials": 2,
+    "max_time": "1m",
+    "max_fit_time": "20s",
+    "workers": 4,
+}
+
+
+def campaign(systems: list[dict[str, str]], datasets: list[str], **profile: Any) -> Campaign:
+    return Campaign.read(
+        json.dumps(
+            {
+                "name": "tiny",
+                "seed": 3,
+                "datasets": datasets,
+                "models": MODELS,
+                "systems": systems,
+                "profiles": {"short": TINY | profile},
+            }
+        )
+    )
+
+
+def go(what: Campaign, data: Path, tmp_path: Path, **options: Any) -> Path:
+    options = {"backend": PretendContainer(), "broker": OfflineBroker.open, **options}
+    return run_campaign(what, "short", data, tmp_path / "results", **options)
+
+
+@pytest.mark.parametrize("name", ["paper", "clustering"])
+def test_packaged_campaigns_have_a_short_and_a_full_profile(name: str) -> None:
+    found = load_campaign(name)
+    assert set(found.profiles) == {"short", "full"}
+    full, short = found.profiles["full"], found.profiles["short"]
+    assert full.rows is None and (full.folds, full.repeats) == (10, 5)
+    assert short.rows == 1000 and short.trials < full.trials
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"datasets": ["nope"]}, "unknown dataset"),
+        ({"systems": [{"name": "a", "kind": "age-ml", "model": "absent"}]}, "unknown model"),
+        ({"systems": [{"name": "a", "kind": "constant"}] * 2}, "distinct"),
+        ({"systems": [{"name": "a", "kind": "age-ml", "variant": "no-csp"}]}, "needs a model"),
+        ({"systems": [{"name": "../a", "kind": "constant"}]}, "pattern"),
+        ({"systems": [{"name": "a", "kind": "flaml", "variant": "poor"}]}, "only age-ml"),
+    ],
+)
+def test_inconsistent_campaigns_are_refused(change: dict[str, Any], message: str) -> None:
+    valid = campaign([{"name": "constant", "kind": "constant"}], ["wilt"])
+    with pytest.raises(ValueError, match=message):
+        Campaign.read(json.dumps(valid.model_dump(mode="json") | change))
+
+
+def test_supervised_systems_share_partitions_and_are_compared(data: Path, tmp_path: Path) -> None:
+    declared = campaign(
+        [
+            {"name": "constant", "kind": "constant"},
+            {"name": "flaml", "kind": "flaml"},
+            {"name": "age-ml", "kind": "age-ml"},
+        ],
+        ["wilt", "auto_mpg"],
+        max_time="4s",
+    )
+    folder = go(declared, data, tmp_path)
+    study = read(folder)
+    assert len(study.results) == 12 and not any(r.failure for r in study.results)
+    cells = {(r.system, r.dataset, r.repeat): r for r in study.results}
+    for name in ("wilt", "auto_mpg"):
+        assert len({cells[s, name, 0].partition for s in ("constant", "flaml", "age-ml")}) == 1
+        assert len({r.partition for r in study.results if r.dataset == name}) == 1  # always
+    assert cells["constant", "wilt", 0].validation == pytest.approx(1 / 3)
+    constant = cells["constant", "auto_mpg", 1]
+    assert constant.relative(constant.test, "test") == 1.0
+    learned = cells["age-ml", "wilt", 0]
+    assert learned.validation is not None and learned.validation > 0.8
+    assert learned.evaluated == 2 and learned.test is not None and learned.requests == 0
+    assert cells["flaml", "auto_mpg", 0].value("test") > 0.2
+    # As in the paper, seeds of systems without a language model change with each repeat.
+    assert [cells["flaml", "wilt", i].seed for i in (0, 1)] == [3, 4]
+
+
+def job(kind: str, name: str, data: Path, tmp_path: Path) -> systems.Job:
+    declared = campaign([{"name": "it", "kind": "constant"}], ["wilt"])
+    dataset, frame = load(name, data)
+    return systems.Job(
+        system=System(name="it", kind=kind),  # type: ignore[arg-type]
+        dataset=dataset,
+        data=frame,
+        profile=declared.profiles["short"],
+        repeat=0,
+        seed=0,
+        split_seed=0,
+        folder=tmp_path,
+    )
+
+
+@pytest.mark.parametrize("kind", ["constant", "flaml"])
+def test_baselines_are_scored_on_the_shared_folds(
+    kind: str, data: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked = job(kind, "auto_mpg", data, tmp_path)
+    seen = set()
+    score = systems.Job.score
+
+    def spy(self: systems.Job, truth: Any, labels: Any) -> float:
+        seen.add(tuple(sorted(truth)))
+        return score(self, truth, labels)
+
+    monkeypatch.setattr(systems.Job, "score", spy)
+    systems.KINDS[kind](asked)
+    held = [fold.validation for fold in asked.split.folds] + [asked.split.test]
+    assert seen == {tuple(sorted(asked.rows(rows)[1])) for rows in held}
+
+
+def test_k_means_never_learns_from_the_rows_that_score_it(
+    data: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked = job("k-means", "iris", data, tmp_path)
+    learned = []
+    fit = KMeans.fit
+
+    def spy(self: Any, rows: Any) -> Any:
+        learned.append(len(rows))
+        return fit(self, rows)
+
+    monkeypatch.setattr(KMeans, "fit", spy)
+    systems.k_means(asked)
+    assert learned[-1] == len(asked.split.development)
+    assert set(learned[:-1]) == {len(fold.train) for fold in asked.split.folds}
+
+
+def written(data: Path, tmp_path: Path, *named: dict[str, str]) -> Study:
+    """One repeat of AGE-ML with a model, for each of the given systems."""
+    systems = [{"kind": "age-ml", "model": "main", **system} for system in named]
+    study = read(go(campaign(systems, ["wilt"], repeats=1), data, tmp_path))
+    assert len(study.results) == len(named) and not any(r.failure for r in study.results)
+    return study
+
+
+def test_two_language_models_are_compared(data: Path, tmp_path: Path) -> None:
+    study = written(data, tmp_path, {"name": "first"}, {"name": "other", "model": "second"})
+    first = study.results[0]
+    assert first.requests == 2 and first.input_tokens == 14 and first.eligible
+    text = render(study)
+    assert "| other | 100.0 | \u2013 | 100.0 | 100.0 |" in text
+    assert "HAMLET" in text and "No runtime retry" in text  # published, and said not to be run
+
+
+def test_a_plan_without_a_solver_can_violate_constraints(data: Path, tmp_path: Path) -> None:
+    study = written(data, tmp_path, {"name": "no-csp", "variant": "no-csp"})
+    (broken,) = study.results
+    assert broken.violation == "tree-needs-no-preparation" and not broken.eligible
+    assert broken.validation is not None and broken.value("validation") == 0
+    assert "| no-csp | 0/1 |" in render(study)
+
+
+@pytest.mark.parametrize("variant", ["no-repair", "poor", "specific"])
+def test_other_ablations_change_one_thing(variant: str, data: Path, tmp_path: Path) -> None:
+    (result,) = written(data, tmp_path, {"name": "changed", "variant": variant}).results
+    (run,) = (tmp_path / "results").glob(f"*/runs/changed/wilt/0/{result.run}")
+    used = api.load_run(run).specification
+    assert result.eligible and used is not None
+    assert used.generation.source == "llm"
+    assert (used.generation.repairs == 0) == (variant == "no-repair")
+    assert (not used.constraints) == (variant == "poor")
+    # Three features leave nothing to select.
+    assert ("features" not in [s.id for s in used.pipeline]) == (variant == "specific")
+
+
+def test_an_invented_plan_is_a_violation_and_a_failure(data: Path, tmp_path: Path) -> None:
+    class Inventive(OfflineBroker):
+        selection: ClassVar[dict[str, Any]] = OfflineBroker.selection | {"model": "crystal_ball@1"}
+
+    only = [{"name": "no-csp", "kind": "age-ml", "model": "main", "variant": "no-csp"}]
+    folder = go(campaign(only, ["wilt"], repeats=1), data, tmp_path, broker=Inventive.open)
+    (result,) = read(folder).results
+    assert result.violation and "crystal_ball@1" in result.violation
+    assert result.failure and not result.eligible
+
+
+def test_clustering_is_selected_without_the_known_groups(data: Path, tmp_path: Path) -> None:
+    both = [{"name": "k-means", "kind": "k-means"}, {"name": "age-ml", "kind": "age-ml"}]
+    folder = go(campaign(both, ["iris"], trials=4), data, tmp_path)
+    study = read(folder)
+    assert len(study.results) == 4 and not any(r.failure for r in study.results)
+    assert {r.metric for r in study.results} == {"silhouette"}
+    best = {r.system: r.agreement for r in study.results if r.repeat == 0}
+    assert best["k-means"] is not None and best["k-means"] > 0.8
+    assert best["age-ml"] is not None
+    assert "Agreement with known groups" in render(study)
+
+
+def test_failures_are_recorded_and_counted(
+    data: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = systems.KINDS["constant"]
+
+    def sometimes(job: systems.Job) -> systems.Outcome:
+        if job.repeat == 1:
+            raise RuntimeError("no luck")
+        return real(job)
+
+    monkeypatch.setitem(systems.KINDS, "constant", sometimes)
+    declared = campaign([{"name": "constant", "kind": "constant"}], ["wilt"])
+    study = read(go(declared, data, tmp_path))
+    assert [r.failure for r in study.results] == [None, "RuntimeError: no luck"]
+    text = render(study)
+    assert "(1/2)" in text and "no luck" in text
+    assert "| constant | 50.0 |" in text  # reliability
+
+
+def test_a_campaign_resumes_only_as_itself(data: Path, tmp_path: Path) -> None:
+    calls = []
+
+    def stop(result: Any) -> None:
+        calls.append(result)
+        if len(calls) == 1:
+            raise KeyboardInterrupt
+
+    declared = campaign([{"name": "constant", "kind": "constant"}], ["wilt", "auto_mpg"])
+    with pytest.raises(KeyboardInterrupt):
+        go(declared, data, tmp_path, progress=stop)
+    (folder,) = (tmp_path / "results").iterdir()
+    text = render(read(folder))
+    assert "1 of 4 cells" in text
+    assert "| **Average** | \u2013 |" in text  # not that of the runs that happen to be there
+    assert go(declared, data, tmp_path, progress=calls.append) == folder
+    assert len(calls) == 4  # the finished cell was not repeated
+    other = campaign([{"name": "constant", "kind": "constant"}], ["wilt"], folds=3)
+    assert go(other, data, tmp_path) != folder
+    store(data, "wilt", *table("classification", rows=99), {})
+    assert go(declared, data, tmp_path) != folder
+
+
+def test_an_unreachable_model_stops_the_campaign(data: Path, tmp_path: Path) -> None:
+    class Down(OfflineBroker):
+        def _send(self, request: LLMRequest) -> Completion:
+            raise ProviderError("unavailable", "connection refused")
+
+    only = [{"name": "age-ml", "kind": "age-ml", "model": "main"}]
+    with pytest.raises(Unreachable, match="connection refused"):
+        go(campaign(only, ["wilt"]), data, tmp_path, broker=Down.open)
+    assert not list((tmp_path / "results").glob("*/cells/**/*.json"))
+
+
+def test_provenance_is_recorded(data: Path, tmp_path: Path) -> None:
+    folder = go(campaign([{"name": "constant", "kind": "constant"}], ["wilt"]), data, tmp_path)
+    provenance = json.loads((folder / "campaign.json").read_text())["provenance"]
+    assert {"age-ml", "scikit-learn", "flaml"} <= set(provenance["packages"])
+    assert len(provenance["library"]) == len(provenance["runner"]) == 64
+    assert set(provenance["datasets"]) == {"wilt"} and provenance["image"] == "pretend"
