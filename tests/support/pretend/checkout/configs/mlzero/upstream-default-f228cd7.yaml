@@ -1,0 +1,10 @@
+max_debug_depth: 3
+continuous_improvement: False
+llm: &default_llm
+  provider: bedrock
+  model: default
+  max_tokens: 65535
+  proxy_url: null
+  temperature: 0.1
+python_coder:
+  <<: *default_llm

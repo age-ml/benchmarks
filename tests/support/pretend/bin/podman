@@ -1,0 +1,56 @@
+"""Runs what a container would, with its paths moved under a folder and its volumes linked there."""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parents[1]
+ROOT = Path(os.environ["PRETEND_ROOT"])
+VALUED = ("--cidfile", "--volume", "--env", "--network", "--memory", "--memory-swap", "--name")
+
+
+def inside(path: str) -> str:
+    return str(ROOT) + path if path.startswith(("/home", "/bench", "/opt")) else path
+
+
+def execute(command: list[str], environment: dict[str, str]) -> int:
+    if command[0] == "timeout":  # macOS has none
+        options = sum(part.startswith("--") for part in command[:3])
+        command = command[options + 2 :]  # and the duration
+    command = [sys.executable if part == "python" else inside(part) for part in command]
+    moved = {name: inside(value) for name, value in environment.items()}
+    return subprocess.run(command, cwd=ROOT / "home", env={**os.environ, **moved}).returncode
+
+
+with (ROOT / "calls").open("a") as calls:
+    calls.write(json.dumps(sys.argv[1:]) + "\n")
+verb, rest = sys.argv[1], sys.argv[2:]
+if verb == "run":
+    environment = {}
+    while rest[0].startswith("-"):
+        option, _, value = rest.pop(0).partition("=")
+        if option in VALUED and not value:
+            value = rest.pop(0)
+        if option == "--cidfile":
+            Path(value).write_text("pretend")
+        elif option == "--env":
+            name, given, content = value.partition("=")
+            environment[name] = content if given else os.environ[name]
+        elif option == "--volume":
+            source, target = value.split(":")[:2]
+            place = Path(inside(target))
+            place.parent.mkdir(parents=True, exist_ok=True)
+            place.unlink(missing_ok=True)
+            place.symlink_to(source)
+    for part in ("home/automl", "opt/bench"):
+        shutil.copytree(HERE / part, ROOT / part, dirs_exist_ok=True)
+    (ROOT / "environment").write_text(json.dumps(environment))
+    if rest[1:]:
+        raise SystemExit(execute(rest[1:], environment))
+elif verb == "exec":
+    raise SystemExit(execute(rest[1:], json.loads((ROOT / "environment").read_text())))
+elif verb == "image":
+    print("sha256:pretend")

@@ -8,6 +8,19 @@ import pandas as pd
 from ageml.backends import LocalBackend
 from ageml.llm import Broker, Completion, LLMRequest
 
+MODELS = {
+    "main": {"provider": "ollama", "model": "one", "seed": 1, "max_attempts": 1},
+    "second": {"provider": "ollama", "model": "two", "seed": 1, "max_attempts": 1},
+}
+TINY = {
+    "repeats": 2,
+    "folds": 2,
+    "trials": 2,
+    "max_time": "1m",
+    "max_fit_time": "20s",
+    "workers": 4,
+}
+
 
 def table(task: str, rows: int = 90) -> tuple[pd.DataFrame, str]:
     generator = np.random.default_rng(0)

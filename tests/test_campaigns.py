@@ -7,7 +7,7 @@ from typing import Any, ClassVar
 import pytest
 from ageml import api
 from ageml.llm import Completion, LLMRequest, ProviderError
-from offline import OfflineBroker, PretendContainer, table
+from offline import MODELS, TINY, OfflineBroker, PretendContainer, table
 from sklearn.cluster import KMeans
 
 from ageml_benchmarks import systems
@@ -15,19 +15,6 @@ from ageml_benchmarks.campaigns import Campaign, System, load_campaign
 from ageml_benchmarks.datasets import load, store
 from ageml_benchmarks.report import Study, read, render
 from ageml_benchmarks.runner import Unreachable, run_campaign
-
-MODELS = {
-    "main": {"provider": "ollama", "model": "one", "seed": 1, "max_attempts": 1},
-    "second": {"provider": "ollama", "model": "two", "seed": 1, "max_attempts": 1},
-}
-TINY = {
-    "repeats": 2,
-    "folds": 2,
-    "trials": 2,
-    "max_time": "1m",
-    "max_fit_time": "20s",
-    "workers": 4,
-}
 
 
 def campaign(systems: list[dict[str, str]], datasets: list[str], **profile: Any) -> Campaign:
@@ -168,7 +155,7 @@ def test_two_language_models_are_compared(data: Path, tmp_path: Path) -> None:
     assert first.requests == 2 and first.input_tokens == 14 and first.eligible
     text = render(study)
     assert "| other | 100.0 | \u2013 | 100.0 | 100.0 |" in text
-    assert "HAMLET" in text and "No runtime retry" in text  # published, and said not to be run
+    assert "HAMLET" in text and "No runtime retry" in text  # published
 
 
 def test_a_plan_without_a_solver_can_violate_constraints(data: Path, tmp_path: Path) -> None:

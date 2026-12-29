@@ -1,0 +1,26 @@
+"""Asks for containers as HAMLET 1.0.0 does; the search itself is home/automl/main.py."""
+
+import subprocess
+import sys
+from pathlib import Path
+
+_, _, _, workspace, dataset, metric, mode, batch, budget, seed, debug, knowledge = sys.argv
+assert debug == "false" and Path(knowledge).read_text()
+(Path(workspace) / "automl" / "output").mkdir(parents=True)
+name, image = "automl-container_1", "ghcr.io/queueinc/automl-container:1.0.0"
+volume = f"{workspace}:/home/workspace"
+subprocess.run(["docker", "run", "--name", name, "--volume", volume, "--detach", "-t", image])
+options = {
+    "dataset": dataset,
+    "metric": metric,
+    "mode": mode,
+    "batch_size": batch,
+    "time_budget": budget,
+    "seed": seed,
+    "input_path": "/home/workspace/automl/input/automl_input_1.json",
+    "output_path": "/home/workspace/automl/output/automl_output_1.json",
+}
+flat = [part for key, value in options.items() for part in (f"--{key}", value)]
+subprocess.run(["docker", "exec", name, "python", "automl/main.py", *flat])
+subprocess.run(["docker", "stop", name])
+subprocess.run(["docker", "rm", name])
