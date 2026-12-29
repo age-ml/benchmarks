@@ -1,0 +1,27 @@
+# The experiments of the AGE-ML paper (section 6): predictive performance (RQ1), operational
+# governance (RQ2) and safeguards (RQ3), on its nine datasets and with its search space.
+name: paper
+seed: 42
+datasets:
+  [wilt, texture, madelon, har, adult, mnist_784, california_housing, ames_housing, auto_mpg]
+
+# The paper used gemini-3.1-flash-lite and gemini-2.5-flash. For those, set `provider: gemini` and
+# `api_key_env: GEMINI_API_KEY` in a copy of this file.
+models:
+  main: {provider: ollama, model: "gemma4:31b", seed: 42}
+  second: {provider: ollama, model: "gemma4:e2b", seed: 42}
+
+systems:
+  - {name: constant, kind: constant}
+  - {name: flaml, kind: flaml}
+  - {name: age-ml-template, kind: age-ml}  # no language model: how version 6 works by default
+  - {name: age-ml-main, kind: age-ml, model: main}  # the paper's reference configuration
+  - {name: age-ml-second, kind: age-ml, model: second}
+  - {name: no-csp, kind: age-ml, model: main, variant: no-csp}
+  - {name: no-repair, kind: age-ml, model: main, variant: no-repair}
+  - {name: poor-spec, kind: age-ml, model: main, variant: poor}
+  - {name: specific-spec, kind: age-ml, model: main, variant: specific}
+
+profiles:
+  short: {rows: 1000, repeats: 2, folds: 3, trials: 3, max_time: 2m, max_fit_time: 30s, workers: 6}
+  full: {repeats: 5, folds: 10, trials: 30, max_time: 1h, max_fit_time: 10m, workers: 8}

@@ -1,6 +1,24 @@
 # Campaign requirements
 
-These requirements guide the first implemented runner. The bootstrap does not execute campaigns yet.
+These requirements bind the runner.
+
+## What is implemented
+
+A campaign is a YAML file: datasets, systems, language models and profiles. Its cells (system,
+dataset, repetition) run one after another, and each is recorded in
+`cells/SYSTEM/DATASET/REPEAT.json` once it ends, whether it succeeded or not.
+
+- **Identity.** The result folder is named after a digest of the campaign, the profile, the content
+  of the library and of this package, package versions, platform, worker image and datasets. Any
+  change starts a new folder. The address of the model's server does not count.
+- **Protocol.** All systems get the same sampled rows, test rows and folds. The scores used for
+  selection (`validation`) and the single final test (`test`) are kept apart.
+- **Seeds.** Partitions never change between repetitions. As in the paper, the other seeds change
+  only for systems without a language model.
+- **Failures.** A failing system leaves a record with the reason and counts as zero in averages. If
+  a model's server cannot be reached, the campaign stops instead, and the cell is not recorded.
+- **Limits.** An interrupted cell starts again from the beginning. FLAML treats its time as a
+  target. The size of the space of admissible plans, which the paper reports, is not computed.
 
 ## First vertical slice
 

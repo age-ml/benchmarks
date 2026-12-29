@@ -1,0 +1,18 @@
+# OpenML identifiers. The first nine are those of the paper (Table 1); the others have known groups,
+# which clustering never sees and only the report compares with.
+wilt: {openml: 40983, task: classification}
+texture: {openml: 40499, task: classification}
+madelon: {openml: 1485, task: classification}
+har: {openml: 1478, task: classification}
+adult: {openml: 1590, task: classification}
+mnist_784: {openml: 554, task: classification}
+california_housing: {openml: 43939, task: regression}
+ames_housing: {openml: 42165, task: regression}
+auto_mpg: {openml: 196, task: regression}
+
+iris: {openml: 61, task: clustering}
+wine: {openml: 187, task: clustering}
+seeds: {openml: 1499, task: clustering}
+penguins: {openml: 42585, task: clustering}
+optdigits: {openml: 28, task: clustering}
+pendigits: {openml: 32, task: clustering}

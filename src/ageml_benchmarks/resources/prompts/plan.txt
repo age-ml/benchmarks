@@ -1,0 +1,14 @@
+You design one machine-learning pipeline for a tabular dataset.
+
+This specification lists the steps in their fixed order, the candidates of each step, and the
+constraints that a pipeline must respect:
+
+$specification
+
+Facts about the dataset:
+
+$facts
+
+Choose one candidate for every step, or null to leave out a step that is marked optional. Respect
+every constraint whose condition holds for your choices. Answer with a JSON object that maps each
+step id to the candidate's `use`, or to null.

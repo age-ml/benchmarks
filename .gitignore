@@ -153,3 +153,7 @@ results/
 node_modules/
 .mypy_cache/
 .ruff_cache/
+
+# Benchmark inputs and output
+/data/
+/results/

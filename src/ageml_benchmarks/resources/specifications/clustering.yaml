@@ -1,0 +1,30 @@
+# Columns, evaluation, budget and seeds come from the campaign.
+version: 1
+task: clustering
+search: {strategy: random}
+pipeline:
+  - id: preprocessing
+    routes:
+      - id: numeric
+        columns: numeric
+        steps:
+          - id: imputation
+            optional: true
+            candidates: [{use: simple_imputer@1, parameters: {strategy: [mean, median]}}]
+          - id: normalization
+            candidates: [{use: standard_scaler@1}, {use: min_max_scaler@1}, {use: robust_scaler@1}]
+      - id: categorical
+        columns: categorical
+        steps:
+          - {id: filling, candidates: [{use: categorical_imputer@1}]}
+          - {id: encoding, candidates: [{use: one_hot_encoder@1}]}
+  - id: features
+    optional: true
+    candidates: [{use: pca@1, parameters: {n_components: [0.8, 0.95]}}]
+  - id: model
+    candidates:
+      - {use: k_means@1, parameters: {n_clusters: {low: 2, high: 12}, n_init: [10]}}
+      - {use: bisecting_k_means@1, parameters: {n_clusters: {low: 2, high: 12}}}
+      - {use: birch@1, parameters: {n_clusters: {low: 2, high: 12}, threshold: [0.1, 0.5]}}
+      - use: gaussian_mixture@1
+        parameters: {n_components: {low: 2, high: 12}, covariance_type: [full, diag]}

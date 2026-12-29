@@ -1,4 +1,4 @@
-"""Probe a wheel installation using only the Python standard library."""
+"""Probe a wheel installation using only the wheel and its runtime dependencies."""
 
 from __future__ import annotations
 
@@ -34,7 +34,10 @@ def main() -> int:
         resources.joinpath("resources", "bootstrap.json").read_bytes()
     ):
         raise RuntimeError("Packaged resource constant points to different bytes")
-    for development_module in ("pytest", "mypy", "ruff", "coverage", "poethepoet", "hypothesis"):
+    campaigns = importlib.import_module(f"{module_name}.campaigns")
+    if {len(campaigns.load_campaign(name).datasets) for name in ("paper", "clustering")} != {9, 6}:
+        raise RuntimeError("The wheel contains incorrect campaigns")
+    for development_module in ("pytest", "mypy", "ruff", "coverage", "poethepoet", "flaml"):
         if importlib.util.find_spec(development_module) is not None:
             raise RuntimeError(
                 f"Development dependency leaked into wheel environment: {development_module}"

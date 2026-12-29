@@ -1,0 +1,87 @@
+# The paper's general specification for classification, in the format of version 6. Columns,
+# evaluation, budget and seeds come from the campaign.
+version: 1
+task: classification
+search: {strategy: random}
+pipeline:
+  - id: preprocessing
+    routes:
+      - id: numeric
+        columns: numeric
+        steps:
+          - id: imputation
+            optional: true
+            candidates:
+              - {use: simple_imputer@1, parameters: {strategy: [mean, median]}}
+              - {use: iterative_imputer@1, parameters: {max_iter: [10]}}
+          - id: discretization
+            optional: true
+            candidates:
+              - {use: k_bins_discretizer@1, parameters: {n_bins: [10], strategy: [quantile]}}
+              - {use: binarizer@1, parameters: {threshold: [0.0]}}
+          - id: normalization
+            optional: true
+            candidates:
+              - {use: power_transformer@1}
+              - {use: robust_scaler@1}
+              - {use: standard_scaler@1}
+              - {use: min_max_scaler@1}
+      # The paper left the treatment of categories to the language model.
+      - id: categorical
+        columns: categorical
+        steps:
+          - {id: filling, candidates: [{use: categorical_imputer@1}]}
+          - {id: encoding, candidates: [{use: one_hot_encoder@1}]}
+  - id: features
+    optional: true
+    candidates:
+      - {use: select_k_best_classification@1, parameters: {k: [5, 10]}}
+      - {use: pca@1, parameters: {n_components: [0.95]}}
+  - id: rebalancing
+    optional: true
+    candidates:
+      - {use: near_miss@1, parameters: {version: [1]}}
+      - {use: smote@1, parameters: {k_neighbors: [5]}}
+  - id: model
+    candidates:
+      - use: decision_tree_classifier@1
+        parameters: {max_depth: [null, 10], min_samples_split: [2, 5]}
+      - use: k_neighbors_classifier@1
+        parameters: {n_neighbors: [5, 11], weights: [uniform, distance]}
+      - {use: gaussian_naive_bayes@1, parameters: {var_smoothing: [1.0e-9]}}
+      - use: mlp_classifier@1
+        parameters: {hidden_layer_sizes: [[10], [20]], alpha: [0.001], max_iter: [300]}
+      - {use: random_forest_classifier@1, parameters: {n_estimators: [200], max_depth: [null, 20]}}
+      - {use: ada_boost_classifier@1, parameters: {n_estimators: [100], learning_rate: [0.1]}}
+constraints:
+  - id: tree-needs-no-preparation
+    when: {steps: [{step: model, use: [decision_tree_classifier@1]}]}
+    forbid: [{step: normalization}, {step: features}]
+  - id: model-needs-no-normalization
+    when:
+      steps:
+        - step: model
+          use:
+            - random_forest_classifier@1
+            - gaussian_naive_bayes@1
+            - ada_boost_classifier@1
+    forbid: [{step: normalization}]
+  - id: neighbors-need-preparation
+    when: {steps: [{step: model, use: [k_neighbors_classifier@1]}]}
+    require: [{step: normalization}, {step: features}]
+  - id: network-needs-normalization
+    when: {steps: [{step: model, use: [mlp_classifier@1]}]}
+    require: [{step: normalization}]
+    forbid: [{step: discretization}]
+  - id: pca-needs-normalization
+    when: {steps: [{step: features, use: [pca@1]}]}
+    require: [{step: normalization}]
+  - id: selection-excludes-discretization
+    when: {steps: [{step: features, use: [select_k_best_classification@1]}]}
+    forbid: [{step: discretization}]
+  - id: iterative-imputation-needs-normalization
+    when: {steps: [{step: imputation, use: [iterative_imputer@1]}]}
+    require: [{step: normalization}]
+  - id: smote-needs-imputation
+    when: {steps: [{step: rebalancing, use: [smote@1]}]}
+    require: [{step: imputation}]

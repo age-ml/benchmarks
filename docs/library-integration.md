@@ -1,8 +1,12 @@
 # Consuming the AGE-ML library
 
-The bootstrap benchmark package has no AGE-ML runtime dependency. Its implemented help/version commands do not call the library.
+The package depends on `age-ml[imbalance]==6.0.0.dev0`, built from the sibling checkout `../age-ml`
+and installed as a wheel, never as editable source. After the library changes, run
+`uv sync --reinstall-package age-ml`. Campaigns record a digest of the installed files, so results of
+different builds never mix.
 
-The first experiment slice must consume a complete library distribution through the public API. Add the dependency when that behavior is implemented, together with a test that executes a tiny deterministic experiment.
+Beyond `ageml.api` the runner uses `ageml.evaluation` for partitions and scoring, so that baselines are
+measured exactly like AGE-ML, and `ageml.llm` for the ablation without a solver.
 
 ## Local development before publication
 
@@ -18,7 +22,7 @@ age-ml = { path = "../age-ml", editable = false }
 
 Use uv to add the dependency and generate the lock rather than copying this fragment into an existing dependency list blindly. Record the exact core commit and require a clean source tree for reproducible campaigns.
 
-This source override requires a sibling core checkout. If committed, benchmark CI must check out that exact commit at the same relative path. The current bootstrap leaves this coupling absent so its CI is independently runnable before organization/repository URLs are assigned.
+This source override requires a sibling core checkout. Benchmark CI must check out that exact commit at the same relative path, which needs the repository URLs that are still to be assigned; until then, or until the library is published, CI cannot pass here.
 
 ## Stable campaigns
 

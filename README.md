@@ -2,13 +2,45 @@
 
 Experiments, baselines and scientific analyses for the AGE-ML library.
 
-This repository prepares **S0: bootstrap**. It contains the package, help/version CLI, offline tests, static-check configuration and CI generator input. Campaign execution will be introduced through tested slices after the core library has its first executable API.
+It repeats the experiments of the AGE-ML paper with version 6 of the library, and adds clustering.
+Each campaign has a `short` profile, which checks in under an hour that everything works, and a
+`full` one with the paper's budgets.
+
+## Run the experiments
+
+Keep the library's repository beside this one, as `../age-ml`.
+
+~~~bash
+uv sync --locked
+uv run ageml-benchmarks download                        # OpenML datasets, 230 MB in ./data
+uv run ageml-benchmarks run clustering                  # no language model
+export AGEML_LLM_BASE_URL=http://localhost:11434        # Ollama with the campaign's two models
+uv run ageml-benchmarks run paper                       # --profile full for the real thing
+uv run ageml-benchmarks report results/paper-short-ID   # rebuild the tables
+~~~
+
+The paper campaign needs Podman and the library's worker image (`uv run poe worker-image` there),
+because source written by a model runs only in a container. Interrupting is safe: the same command
+continues with the cells that lack a result. `--system` and `--dataset` restrict a run. Each result
+folder holds `report.md`, `results.csv`, one record per cell and every AGE-ML run.
+
+| Paper | Systems in `paper` |
+|---|---|
+| RQ1, predictive performance | `constant`, `flaml`, `age-ml-template`, `age-ml-main`, `age-ml-second` |
+| RQ2, governance | the same |
+| RQ3, safeguards | `no-csp`, `no-repair`, `poor-spec`, `specific-spec` |
+
+HAMLET and MLZero are not run; reports show their published numbers. The
+[differences from the paper](src/ageml_benchmarks/resources/differences.md) are part of each report.
+To change models, budgets or datasets, copy a
+[campaign](src/ageml_benchmarks/resources/campaigns/paper.yaml) and pass the file instead of its name.
 
 ## Repository boundary
 
-The AGE-ML implementation belongs in the separate age-ml repository. This repository owns dataset adapters, experiment matrices, baseline integrations, analysis and reporting. It will consume exact library distributions through their public API.
+The AGE-ML implementation belongs in the separate age-ml repository. This repository owns dataset adapters, experiment matrices, baseline integrations, analysis and reporting. It consumes exact library distributions.
 
-The bootstrap has no AGE-ML runtime dependency because no implemented command uses one yet. This keeps both repositories independently installable. [Library integration](docs/library-integration.md) defines how the first consumer slice adds a pinned wheel or released package.
+Until the library is published it is built from the sibling checkout, so this repository's CI cannot
+pass on its own; see [library integration](docs/library-integration.md).
 
 ## Finish the delivered bootstrap
 
@@ -64,9 +96,7 @@ Commit the configuration and generated files together. Publishing is disabled in
 
 ## Campaign design
 
-Read [campaign requirements](docs/campaigns.md) before introducing a runner. A copy of the short campaign checklist is shipped as a package resource at ageml_benchmarks.resources.FILE_CAMPAIGN_CHECKLIST.
-
-The first consumer slice should run one tiny frozen comparison through the public AGE-ML API and produce a provenance-complete result. Add baseline families, repeated seeds and larger datasets only after that contract passes its offline tests.
+Read [campaign requirements](docs/campaigns.md) before changing the runner. A copy of the short campaign checklist is shipped as a package resource at ageml_benchmarks.resources.FILE_CAMPAIGN_CHECKLIST.
 
 ## License and provenance
 
