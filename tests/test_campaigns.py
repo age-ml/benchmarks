@@ -71,7 +71,6 @@ def test_supervised_systems_share_partitions_and_are_compared(data: Path, tmp_pa
             {"name": "age-ml", "kind": "age-ml"},
         ],
         ["wilt", "auto_mpg"],
-        max_time="4s",
     )
     folder = go(declared, data, tmp_path)
     study = read(folder)
