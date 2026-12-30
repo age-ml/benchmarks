@@ -94,3 +94,16 @@ def test_mistakes_are_explained(tmp_path: Path, capsys: pytest.CaptureFixture[st
     assert "ageml-benchmarks download" in capsys.readouterr().err
     assert main(["run", "nope"]) == 2
     assert "paper" in capsys.readouterr().err
+
+
+def test_only_campaigns_that_run_model_written_source_need_a_container(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def absent(*_: object) -> None:
+        raise ValueError("no container")
+
+    monkeypatch.setattr("ageml.backends.ContainerBackend", absent)
+    assert main(["run", "paper", "--data", str(tmp_path)]) == 2
+    assert "no container" in capsys.readouterr().err
+    assert main(["run", "prioritization", "--data", str(tmp_path)]) == 2
+    assert "ageml-benchmarks download" in capsys.readouterr().err
