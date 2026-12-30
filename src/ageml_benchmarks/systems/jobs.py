@@ -8,9 +8,9 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-from ageml.backends import Backend
 from ageml.domain import EvaluationPlan, Partition, Record
 from ageml.evaluation import LABEL_SCORERS, partition
+from ageml.execution import Backend
 from ageml.llm import LLM, Broker
 
 from ageml_benchmarks.campaigns import METRICS, Profile, System
@@ -83,3 +83,9 @@ class Job:
 
     def score(self, truth: Any, labels: Any) -> float:
         return float(LABEL_SCORERS[METRICS[self.dataset.task]](truth, labels))
+
+
+def agreement(job: Job, labels: Any) -> float:
+    from sklearn.metrics import adjusted_rand_score
+
+    return float(adjusted_rand_score(job.test[job.dataset.target], labels))

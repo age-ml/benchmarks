@@ -96,7 +96,7 @@ def _run(arguments: argparse.Namespace) -> None:
     campaign = load_campaign(arguments.campaign)
     backend = None
     if any(s.model and s.variant != "advised" for s in campaign.systems):
-        from ageml.backends import ContainerBackend
+        from ageml.execution import ContainerBackend
 
         backend = ContainerBackend(arguments.image)
     try:

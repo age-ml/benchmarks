@@ -3,7 +3,6 @@
 from pathlib import Path
 
 DIR_RESOURCES = Path(__file__).parent
-FILE_BOOTSTRAP = DIR_RESOURCES / "bootstrap.json"
 FILE_CAMPAIGN_CHECKLIST = DIR_RESOURCES / "campaign-checklist.md"
 FILE_DATASETS = DIR_RESOURCES / "datasets.yaml"
 FILE_PUBLISHED = DIR_RESOURCES / "published.yaml"

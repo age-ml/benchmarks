@@ -5,8 +5,8 @@ seed: 42
 datasets:
   [wilt, texture, madelon, har, adult, mnist_784, california_housing, ames_housing, auto_mpg]
 
-# The paper used gemini-3.1-flash-lite and gemini-2.5-flash. For those, set `provider: gemini` and
-# `api_key_env: GEMINI_API_KEY` in a copy of this file.
+# The paper used gemini-3.1-flash-lite and gemini-2.5-flash. For those, set
+# `provider: google_genai` and `api_key_env: GEMINI_API_KEY` in a copy of this file.
 models:
   main: {provider: ollama, model: "gemma4:31b", seed: 42}
   second: {provider: ollama, model: "gemma4:e2b", seed: 42}

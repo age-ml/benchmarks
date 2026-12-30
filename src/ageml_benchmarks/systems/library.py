@@ -1,134 +1,21 @@
-"""The compared systems. Each gets the same development rows, folds and final test rows."""
+"""AGE-ML itself, with the variants of its specification."""
 
 import json
-import warnings
-from collections.abc import Callable, Mapping
-from statistics import fmean
+from collections.abc import Mapping
 from string import Template
-from typing import Any
 
 from ageml import api
-from ageml.backends import LocalBackend
 from ageml.domain import digest
-from ageml.evaluation import reference
+from ageml.execution import LocalBackend
 from ageml.llm import Broker, Exchange, Journal, LLMFailure, LLMRequest
-from ageml.reports import RunReport
+from ageml.runs import RunReport
 
-from ageml_benchmarks.external import hamlet, mlzero
-from ageml_benchmarks.jobs import Job, Outcome, Unreachable
 from ageml_benchmarks.resources import FILE_PLAN_PROMPT
-from ageml_benchmarks.variants import Draft, compose, pin, specialize
-
-__all__ = ["KINDS", "Job", "Outcome", "Unreachable"]
+from ageml_benchmarks.systems.jobs import Job, Outcome, Unreachable, agreement
+from ageml_benchmarks.systems.variants import Draft, compose, pin, specialize
 
 REPAIRS = 2
 FEW_PLANS = 5  # about as many as a narrow shortlist
-
-
-def constant(job: Job) -> Outcome:
-    """Predict the most frequent class, or the mean."""
-    from sklearn.dummy import DummyClassifier, DummyRegressor
-
-    def fitted(train: tuple[int, ...], held: tuple[int, ...]) -> float:
-        model = DummyRegressor() if job.dataset.task == "regression" else DummyClassifier()
-        features, truth = job.rows(held)
-        return job.score(truth, model.fit(*job.rows(train)).predict(features))
-
-    return Outcome(
-        validation=fmean(fitted(fold.train, fold.validation) for fold in job.split.folds),
-        test=fitted(job.split.development, job.split.test),
-        evaluated=1,
-        pipeline="constant",
-    )
-
-
-def k_means(job: Job) -> Outcome:
-    """Standardize, then choose the number of clusters by silhouette."""
-    from sklearn.cluster import KMeans
-
-    space = reference(job.data, job.dataset.columns, job.dataset.task, job.split).to_numpy()
-
-    def fitted(clusters: int, train: tuple[int, ...], held: tuple[int, ...]) -> Any:
-        model = KMeans(clusters, n_init=10, random_state=job.seed).fit(space[list(train)])
-        return model.predict(space[list(held)])
-
-    def validated(clusters: int) -> float:
-        return fmean(
-            job.score(space[list(f.validation)], fitted(clusters, f.train, f.validation))
-            for f in job.split.folds
-        )
-
-    scores = {k: validated(k) for k in range(2, 2 + min(job.profile.trials, 11))}
-    best = max(scores, key=scores.__getitem__)
-    labels = fitted(best, job.split.development, job.split.test)
-    return Outcome(
-        validation=scores[best],
-        test=job.score(space[list(job.split.test)], labels),
-        agreement=_agreement(job, labels),
-        evaluated=len(scores),
-        pipeline=f"k_means({best})",
-    )
-
-
-class _Folds:
-    """Gives FLAML the shared folds."""
-
-    shuffle = False
-
-    def __init__(self, folds: list[tuple[Any, Any]]) -> None:
-        self.folds = folds
-
-    def get_n_splits(self, *_: Any) -> int:
-        return len(self.folds)
-
-    def split(self, *_: Any) -> list[tuple[Any, Any]]:
-        return self.folds
-
-
-def flaml(job: Job) -> Outcome:
-    """FLAML's own search space, budget-limited by trials and time.
-
-    It treats the time as a target, and handles missing values and categories by itself.
-    """
-    try:
-        from flaml import AutoML
-    except ImportError as error:
-        raise ValueError("this system needs age-ml-benchmarks[flaml]") from error
-    regression = job.dataset.task == "regression"
-    scored = 0
-
-    def loss(held: Any, truth: Any, estimator: Any, *_: Any, **__: Any) -> tuple[float, Any]:
-        nonlocal scored
-        scored += 1
-        score = job.score(truth, estimator.predict(held))
-        return (score if regression else 1 - score), {}
-
-    features, target = job.rows(job.split.development)
-    held, truth = job.rows(job.split.test)
-    model = AutoML()
-    with warnings.catch_warnings():
-        # One line for each rare category that a fold lacks.
-        warnings.filterwarnings("ignore", message="Column .* contains values unseen")
-        model.fit(
-            X_train=features,
-            y_train=target,
-            task=job.dataset.task,
-            metric=loss,
-            eval_method="cv",
-            split_type=_Folds(job.positions),
-            time_budget=job.profile.max_time,
-            max_iter=job.profile.trials,
-            n_jobs=job.profile.workers,
-            seed=job.seed,
-            verbose=0,
-        )
-        test = job.score(truth, model.predict(held))
-    return Outcome(
-        validation=float(model.best_loss if regression else 1 - model.best_loss),
-        test=test,
-        evaluated=scored // len(job.split.folds),
-        pipeline=str(model.best_estimator),
-    )
 
 
 def age_ml(job: Job) -> Outcome:
@@ -173,16 +60,6 @@ def age_ml(job: Job) -> Outcome:
     except ValueError as error:
         return _used(Outcome(violation=violation, failure=str(error)), journal.exchanges)
     return _used(_read(job, report, violation), [*journal.exchanges, *report.exchanges])
-
-
-KINDS: dict[str, Callable[[Job], Outcome]] = {
-    "constant": constant,
-    "k-means": k_means,
-    "flaml": flaml,
-    "hamlet": hamlet,
-    "mlzero": mlzero,
-    "age-ml": age_ml,
-}
 
 
 def _proposed(draft: Draft, job: Job, broker: Broker, journal: Journal) -> Mapping[str, str | None]:
@@ -250,14 +127,14 @@ def _read(job: Job, report: RunReport, violation: str | None) -> Outcome:
     elif result is None:
         reason = (final and final.failure) or (report.final_model and report.final_model.failure)
         failure = f"no final test: {reason.message if reason else report.reason}"
-    agreement = None
+    agreed = None
     if result is not None and job.dataset.task == "clustering":
         rows = sorted(result.predictions, key=lambda item: item.row_id)
-        agreement = _agreement(job, [item.label for item in rows])
+        agreed = agreement(job, [item.label for item in rows])
     return Outcome(
         validation=best.score if best else None,
         test=result.score if result else None,
-        agreement=agreement,
+        agreement=agreed,
         evaluated=sum(c.status == "complete" for c in report.configurations),
         failed=len(failures) - late + refused,
         timed_out=late,
@@ -284,9 +161,3 @@ def _used(outcome: Outcome, exchanges: list[Exchange]) -> Outcome:
             "output_tokens": sum(c.output_tokens or 0 for c in completions),
         }
     )
-
-
-def _agreement(job: Job, labels: Any) -> float:
-    from sklearn.metrics import adjusted_rand_score
-
-    return float(adjusted_rand_score(job.test[job.dataset.target], labels))

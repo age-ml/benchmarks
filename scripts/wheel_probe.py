@@ -6,7 +6,6 @@ import importlib
 import importlib.metadata
 import importlib.resources
 import importlib.util
-import json
 import sys
 from pathlib import Path
 
@@ -26,14 +25,6 @@ def main() -> int:
     resources = importlib.resources.files(module_name)
     if not resources.joinpath("py.typed").is_file():
         raise RuntimeError("The wheel omitted py.typed")
-    metadata = json.loads(resources.joinpath("resources", "bootstrap.json").read_text("utf-8"))
-    if metadata["distribution"] != distribution or metadata["schema_version"] != 1:
-        raise RuntimeError("The wheel contains incorrect bootstrap metadata")
-    module_resources = importlib.import_module(f"{module_name}.resources")
-    if module_resources.FILE_BOOTSTRAP.read_bytes() != (
-        resources.joinpath("resources", "bootstrap.json").read_bytes()
-    ):
-        raise RuntimeError("Packaged resource constant points to different bytes")
     campaigns = importlib.import_module(f"{module_name}.campaigns")
     if {len(campaigns.load_campaign(name).datasets) for name in ("paper", "clustering")} != {9, 6}:
         raise RuntimeError("The wheel contains incorrect campaigns")

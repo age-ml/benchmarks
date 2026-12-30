@@ -1,126 +1,35 @@
-"""Tables derived only from recorded results, next to the numbers published in the paper."""
+"""What each kind of campaign reports, next to the numbers published in the paper."""
 
-import json
-from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass
-from functools import cached_property
-from pathlib import Path
-from statistics import fmean, pstdev, stdev
+from collections.abc import Iterable, Sequence
+from statistics import fmean, pstdev
 
-import pandas as pd
+from ageml_benchmarks.campaigns import System
+from ageml_benchmarks.datasets import read_yaml
+from ageml_benchmarks.report.study import Study
+from ageml_benchmarks.report.tables import MISSING, average, percent, scores_table, table
+from ageml_benchmarks.resources import FILE_PUBLISHED
+from ageml_benchmarks.runner import Result
 
-from ageml_benchmarks.campaigns import Campaign, Profile, System
-from ageml_benchmarks.datasets import DATASETS, read_yaml
-from ageml_benchmarks.resources import FILE_DIFFERENCES, FILE_PUBLISHED
-from ageml_benchmarks.runner import FILE_CAMPAIGN, Result
-
-MISSING = "\u2013"
 ROLES = ("validation", "test")
 RUNS = 5  # of each published configuration, on each dataset
 
 
-@dataclass(frozen=True)
-class Study:
-    campaign: Campaign
-    profile_name: str
-    results: tuple[Result, ...]
-
-    @property
-    def profile(self) -> Profile:
-        return self.campaign.profiles[self.profile_name]
-
-    @cached_property
-    def pairs(self) -> list[tuple[System, str]]:
-        return self.campaign.cells(self.profile_name)
-
-    @property
-    def systems(self) -> list[System]:
-        return [s for s in self.campaign.systems if s.name not in self.profile.skip]
-
-    @property
-    def cells(self) -> int:
-        return len(self.pairs) * self.profile.repeats
-
-    def of(self, system: System, dataset: str | None = None) -> list[Result]:
-        return [r for r in self.results if r.system == system.name and dataset in (None, r.dataset)]
-
-    def finished(self, system: System) -> bool:
-        expected = sum(system == other for other, _ in self.pairs) * self.profile.repeats
-        return len(self.of(system)) == expected
-
-
-def read(folder: Path) -> Study:
-    """Recover a campaign, finished or not, from its folder."""
-    file = folder / FILE_CAMPAIGN
-    if not file.is_file():
-        raise ValueError(f"{folder} does not hold a campaign")
-    record = json.loads(file.read_text(encoding="utf-8"))
-    campaign = Campaign.read(json.dumps(record["campaign"]))
-    order = [s.name for s in campaign.systems]
-    results = [
-        Result.model_validate_json(cell.read_text(encoding="utf-8"))
-        for cell in (folder / "cells").glob("*/*/*.json")
-    ]
-    results.sort(
-        key=lambda r: (order.index(r.system), campaign.datasets.index(r.dataset), r.repeat)
-    )
-    return Study(campaign, record["profile"], tuple(results))
-
-
-def write(folder: Path) -> str:
-    """Write `report.md` and `results.csv` beside the results, and return the report."""
-    study = read(folder)
-    text = render(study)
-    (folder / "report.md").write_text(text, encoding="utf-8")
-    pd.DataFrame([r.model_dump() for r in study.results]).to_csv(
-        folder / "results.csv", index=False
-    )
-    return text
-
-
-def render(study: Study) -> str:
-    clustering = DATASETS[study.campaign.datasets[0]].task == "clustering"
-    size = study.profile
-    rows = f"at most {size.rows} rows" if size.rows else "all rows"
-    parts = [
-        f"# Campaign `{study.campaign.name}`, profile `{study.profile_name}`",
-        f"{len(study.results)} of {study.cells} cells have a result. Each dataset has {rows}; each "
-        f"system gets {size.folds} folds, {size.trials} trials and {size.max_time:g} seconds, "
-        f"{size.repeats} times.",
-    ]
-    if size.rows:
-        parts.append(
-            "**This profile checks that the experiments work. Its scores support no conclusion.**"
-        )
-    if size.skip:
-        parts.append(f"Not in this profile: {', '.join(size.skip)}.")
-    advised = any(s.variant in ("advised", "adaptive") for s in study.systems)
-    if advised:
-        parts += _prioritization(study)
-    else:
-        parts += _clustering(study) if clustering else _supervised(study)
-    parts += _cost(study) + _failures(study)
-    if not clustering and not advised:
-        parts += ["## Differences from the paper", FILE_DIFFERENCES.read_text(encoding="utf-8")]
-    return "\n\n".join(part.strip() for part in parts) + "\n"
-
-
-def _clustering(study: Study) -> list[str]:
+def clustering(study: Study) -> list[str]:
     return [
         "## Clustering",
         "Mean ± sample standard deviation; higher is better. Pipelines are chosen by the "
         "silhouette on validation folds.",
         "### Silhouette on validation folds",
-        _scores(study, study.systems, lambda r: r.validation),
+        scores_table(study, study.systems, lambda r: r.validation),
         "### Silhouette on test rows",
-        _scores(study, study.systems, lambda r: r.test),
+        scores_table(study, study.systems, lambda r: r.test),
         "### Agreement with known groups",
         "Adjusted Rand index on the test rows. No system ever saw the groups.",
-        _scores(study, study.systems, lambda r: r.agreement),
+        scores_table(study, study.systems, lambda r: r.agreement),
     ]
 
 
-def _prioritization(study: Study) -> list[str]:
+def prioritization(study: Study) -> list[str]:
     baseline, *others = study.systems
     parts = [
         "## Which plans to try first",
@@ -139,7 +48,7 @@ def _prioritization(study: Study) -> list[str]:
         def score(result: Result, role: str = role) -> float | None:
             return result.relative(getattr(result, role), role)
 
-        parts += [f"### {title}", _scores(study, study.systems, score, role)]
+        parts += [f"### {title}", scores_table(study, study.systems, score, role)]
     rows = [[s.name, *_paired(study, baseline, s, role)] for s in others for role in ROLES]
     header = ["System", "Scores", "Mean difference", "Better", "Equal", "Worse"]
     return [
@@ -147,7 +56,7 @@ def _prioritization(study: Study) -> list[str]:
         f"### Compared with `{baseline.name}`",
         "Each run against the baseline's run on the same dataset with the same seeds. Positive "
         "differences are improvements.",
-        _table(header, rows),
+        table(header, rows),
     ]
 
 
@@ -162,7 +71,7 @@ def _paired(study: Study, baseline: System, system: System, role: str) -> list[s
     return [role, f"{fmean(gains):+.3f}" if gains else MISSING, *map(str, counts)]
 
 
-def _supervised(study: Study) -> list[str]:
+def supervised(study: Study) -> list[str]:
     published = read_yaml(FILE_PUBLISHED)
     systems = [s for s in study.systems if s.variant == "reference"]
     variants = [s for s in study.systems if s.variant != "reference"]
@@ -174,9 +83,11 @@ def _supervised(study: Study) -> list[str]:
         "turns each regression score into 1 - score. HAMLET supports only classification, so its "
         "average covers fewer datasets.",
         "### Validation folds, as in the paper",
-        _scores(study, systems, lambda r: r.relative(r.validation, "validation"), "validation"),
+        scores_table(
+            study, systems, lambda r: r.relative(r.validation, "validation"), "validation"
+        ),
         "### Test rows",
-        _scores(study, systems, lambda r: r.relative(r.test, "test"), "test"),
+        scores_table(study, systems, lambda r: r.relative(r.test, "test"), "test"),
         "### Published (validation folds)",
         _published(study.campaign.datasets, published["performance"]),
         "## RQ2: operational governance",
@@ -197,39 +108,6 @@ def _supervised(study: Study) -> list[str]:
     return parts
 
 
-def _scores(
-    study: Study,
-    systems: Sequence[System],
-    score: Callable[[Result], float | None],
-    role: str | None = None,
-) -> str:
-    def cell(system: System, dataset: str) -> str:
-        found = study.of(system, dataset)
-        scores = [s for r in found if r.eligible and (s := score(r)) is not None]
-        return _spread(scores, study.profile.repeats)
-
-    rows = [[name, *(cell(s, name) for s in systems)] for name in study.campaign.datasets]
-    if role is not None:
-        rows.append(["**Average**", *(_average(study, s, role) for s in systems)])
-    return _table(["Dataset", *(s.name for s in systems)], rows)
-
-
-def _spread(scores: Sequence[float], expected: int) -> str:
-    if not scores:
-        return MISSING
-    text = f"{fmean(scores):.2f}"
-    if len(scores) > 1:
-        text += f" ± {stdev(scores):.2f}"
-    return text if len(scores) == expected else f"{text} ({len(scores)}/{expected})"
-
-
-def _average(study: Study, system: System, role: str) -> str:
-    """No average exists until every declared run has a result."""
-    if not study.finished(system):
-        return MISSING
-    return f"{fmean(r.value(role) for r in study.of(system)):.2f}"
-
-
 def _published(datasets: Iterable[str], performance: dict[str, dict[str, list[float]]]) -> str:
     def cell(scores: dict[str, list[float]], name: str) -> str:
         if name not in scores:
@@ -239,7 +117,7 @@ def _published(datasets: Iterable[str], performance: dict[str, dict[str, list[fl
         return text if runs == RUNS else f"{text} ({runs}/{RUNS})"
 
     rows = [[name, *(cell(s, name) for s in performance.values())] for name in datasets]
-    return _table(["Dataset", *performance], rows)
+    return table(["Dataset", *performance], rows)
 
 
 def _governance(study: Study, systems: Sequence[System], published: dict[str, list[float]]) -> str:
@@ -261,17 +139,17 @@ def _governance(study: Study, systems: Sequence[System], published: dict[str, li
         rows.append(
             [
                 system.name,
-                _percent(fmean(r.eligible for r in found)),
-                _percent(max(0.0, 1 - 2 * fmean(spreads)) if spreads else None),
-                _percent(consistency.get(system.name)),
-                _percent(min(1.0, fmean(r.evaluated for r in found) / study.profile.trials)),
+                percent(fmean(r.eligible for r in found)),
+                percent(max(0.0, 1 - 2 * fmean(spreads)) if spreads else None),
+                percent(consistency.get(system.name)),
+                percent(min(1.0, fmean(r.evaluated for r in found) / study.profile.trials)),
             ]
         )
     rows += [
         [f"*{name} (published)*", *(f"{v:.1f}" for v in values)]
         for name, values in published.items()
     ]
-    return _table(
+    return table(
         [
             "System",
             "Reliability",
@@ -296,10 +174,6 @@ def _consistency(study: Study, pair: Sequence[System]) -> float | None:
     )
 
 
-def _percent(share: float | None) -> str:
-    return MISSING if share is None else f"{100 * share:.1f}"
-
-
 def _ablation(study: Study, systems: Sequence[System], published: dict[str, list[float]]) -> str:
     rows = []
     for system in systems:
@@ -312,20 +186,20 @@ def _ablation(study: Study, systems: Sequence[System], published: dict[str, list
                 f"{sum(r.eligible for r in found)}/{len(found)}",
                 *(str(sum(getattr(r, n) for r in found)) for n in ("evaluated", "failed")),
                 str(sum(r.timed_out for r in found)),
-                _average(study, system, "validation"),
+                average(study, system, "validation"),
             ]
         )
     rows += [
         [f"*{name} (published)*", f"{values[0]}/45", *map(str, values[1:4]), f"{values[4]:.2f}"]
         for name, values in published.items()
     ]
-    return _table(
+    return table(
         ["Configuration", "Eligible winners", "Completed", "Failed", "Timed out", "Performance"],
         rows,
     )
 
 
-def _cost(study: Study) -> list[str]:
+def cost(study: Study) -> list[str]:
     rows = []
     for system in study.systems:
         if found := study.of(system):
@@ -338,18 +212,13 @@ def _cost(study: Study) -> list[str]:
                 ]
             )
     header = ["System", "Seconds", "LLM requests", "Tokens"]
-    return ["## Cost", "Mean of each run.", _table(header, rows)]
+    return ["## Cost", "Mean of each run.", table(header, rows)]
 
 
-def _failures(study: Study) -> list[str]:
+def failures(study: Study) -> list[str]:
     lines = [
         f"- {r.system}, {r.dataset}, repeat {r.repeat}: {' '.join(r.failure.split())[:300]}"
         for r in study.results
         if r.failure
     ]
     return ["## Failed runs", "\n".join(lines) if lines else "None."]
-
-
-def _table(header: Sequence[str], rows: Iterable[Sequence[str]]) -> str:
-    lines = [header, ["---"] * len(header), *rows]
-    return "\n".join(f"| {' | '.join(line)} |" for line in lines)
