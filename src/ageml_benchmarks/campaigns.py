@@ -27,9 +27,11 @@ type Name = Annotated[str, Field(pattern=r"^[A-Za-z0-9][\w.-]*$")]  # also names
 class System(Record):
     name: Name
     kind: Literal["constant", "k-means", "flaml", "hamlet", "mlzero", "age-ml"]
-    model: str | None = None  # the language model that writes or ranks pipelines, if any
+    model: str | None = (
+        None  # the language model that writes pipelines or says what to try first, if any
+    )
     variant: Literal[
-        "reference", "no-csp", "no-repair", "poor", "specific", "ranked", "few-plans"
+        "reference", "no-csp", "no-repair", "poor", "specific", "advised", "few-plans"
     ] = "reference"
 
     @model_validator(mode="after")
@@ -38,7 +40,7 @@ class System(Record):
             raise ValueError(f"{self.name}: only age-ml has variants")
         if self.kind not in ("age-ml", "mlzero") and self.model:
             raise ValueError(f"{self.name}: only age-ml and mlzero have models")
-        written = self.kind == "mlzero" or self.variant in ("no-csp", "no-repair", "ranked")
+        written = self.kind == "mlzero" or self.variant in ("no-csp", "no-repair", "advised")
         if written and self.model is None:
             raise ValueError(f"{self.name} needs a model")
         if self.variant == "few-plans" and self.model:
@@ -53,7 +55,6 @@ class Profile(Record):
     repeats: int = Field(ge=1)
     folds: int = Field(ge=2)
     trials: int = Field(ge=1)
-    plans: int | None = Field(default=None, ge=1)  # that a search may choose from; None for trials
     max_time: Duration = Field(gt=0)
     max_fit_time: Duration = Field(gt=0)
     workers: int = Field(ge=1)

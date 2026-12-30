@@ -64,7 +64,7 @@ def compose(dataset: Dataset, profile: Profile, seed: int, split_seed: int) -> D
             },
             "budget": {
                 "trials": profile.trials,
-                "plans": profile.plans or profile.trials,
+                "plans": profile.trials,
                 "max_time": profile.max_time,
                 "llm_requests": 10 * profile.trials,
             },

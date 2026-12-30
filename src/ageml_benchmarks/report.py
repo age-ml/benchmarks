@@ -94,13 +94,13 @@ def render(study: Study) -> str:
         )
     if size.skip:
         parts.append(f"Not in this profile: {', '.join(size.skip)}.")
-    ranked = any(s.variant == "ranked" for s in study.systems)
-    if ranked:
+    advised = any(s.variant == "advised" for s in study.systems)
+    if advised:
         parts += _prioritization(study)
     else:
         parts += _clustering(study) if clustering else _supervised(study)
     parts += _cost(study) + _failures(study)
-    if not clustering and not ranked:
+    if not clustering and not advised:
         parts += ["## Differences from the paper", FILE_DIFFERENCES.read_text(encoding="utf-8")]
     return "\n\n".join(part.strip() for part in parts) + "\n"
 
@@ -124,11 +124,11 @@ def _prioritization(study: Study) -> list[str]:
     baseline, *others = study.systems
     parts = [
         "## Which plans to try first",
-        "All systems choose from the same admissible plans, and get the same folds, trials and "
-        "seeds. `ranked` ones spend three turns in four on the plans that a model shortlisted. "
+        "All systems obey the same constraints, and get the same folds, trials and seeds. "
+        "`advised` ones spend three turns in four on plans that follow a model's preferences. "
         "`few-plans` ones spend all turns on as many arbitrary plans, which separates the effect "
-        "of the model's choice from that of trying fewer plans more often. Time spent on asking "
-        "is not part of the search's budget; see the cost below.",
+        "of the model's preferences from that of trying fewer plans more often. Time spent on "
+        "asking is not part of the search's budget; see the cost below.",
         "Balanced accuracy for classification (higher is better); for regression, RMSE relative "
         "to predicting the mean (lower is better). The average turns the latter into 1 - score.",
     ]

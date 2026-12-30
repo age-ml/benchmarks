@@ -128,8 +128,8 @@ def run_campaign(
                 profile=size,
                 repeat=repeat,
                 # As in the paper: when a language model writes, repetitions show its variability.
-                # One that ranks is compared pairwise, so it needs the seeds of the others.
-                seed=campaign.seed + (0 if llm and system.variant != "ranked" else repeat),
+                # One that only advises is compared pairwise, so it needs the seeds of the others.
+                seed=campaign.seed + (0 if llm and system.variant != "advised" else repeat),
                 split_seed=campaign.seed,
                 folder=folder / "runs" / system.name / name / str(repeat),
                 llm=llm,

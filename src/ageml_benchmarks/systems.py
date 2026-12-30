@@ -149,7 +149,7 @@ def age_ml(job: Job) -> Outcome:
             draft = pinned.unconstrained()
         if variant == "few-plans":
             draft = draft.changed(budget={**draft.document["budget"], "plans": SHORTLIST})
-        if variant == "ranked":
+        if variant == "advised":
             assert job.llm is not None
             draft = draft.changed(
                 llm=job.llm.model_dump(mode="json"),
@@ -165,7 +165,7 @@ def age_ml(job: Job) -> Outcome:
             job.data,
             draft.specification(),
             runs_dir=job.folder,
-            backend=job.backend if job.llm and variant != "ranked" else LocalBackend(),
+            backend=job.backend if job.llm and variant != "advised" else LocalBackend(),
             broker=broker,
         )
     except ValueError as error:
