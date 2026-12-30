@@ -17,7 +17,7 @@ from ageml_benchmarks.report import Study, read, render
 from ageml_benchmarks.runner import Unreachable, run_campaign
 
 
-def campaign(systems: list[dict[str, str]], datasets: list[str], **profile: Any) -> Campaign:
+def campaign(systems: list[dict[str, Any]], datasets: list[str], **profile: Any) -> Campaign:
     return Campaign.read(
         json.dumps(
             {
@@ -58,6 +58,7 @@ def test_packaged_campaigns_have_a_short_and_a_full_profile(name: str) -> None:
             {"systems": [{"name": "a", "kind": "age-ml", "variant": "few-plans", "model": "main"}]},
             "uses no model",
         ),
+        ({"systems": [{"name": "a", "kind": "age-ml", "shortlist": 7}]}, "no shortlist"),
         ({"systems": [{"name": "../a", "kind": "constant"}]}, "pattern"),
         ({"systems": [{"name": "a", "kind": "flaml", "variant": "poor"}]}, "only age-ml"),
     ],
@@ -210,14 +211,27 @@ def test_clustering_is_selected_without_the_known_groups(data: Path, tmp_path: P
     assert "Agreement with known groups" in render(study)
 
 
-def test_prioritization_is_compared_under_equal_budgets(data: Path, tmp_path: Path) -> None:
+def test_a_campaign_can_limit_the_preferred_plans(data: Path, tmp_path: Path) -> None:
+    narrow = {"kind": "age-ml", "variant": "advised", "model": "main", "shortlist": 1}
+    folder = go(
+        campaign([{"name": "narrow"} | narrow], ["wilt"], trials=6, repeats=1), data, tmp_path
+    )
+    (result,) = read(folder).results
+    planning = api.load_run(folder / "runs/narrow/wilt/0" / str(result.run)).planning
+    assert planning and len(planning.shortlist) == 1 and len(planning.plans) == 6
+
+
+@pytest.mark.parametrize("dataset", ["wilt", "auto_mpg"])
+def test_prioritization_is_compared_under_equal_budgets(
+    dataset: str, data: Path, tmp_path: Path
+) -> None:
     declared = campaign(
         [
             {"name": "seeded", "kind": "age-ml"},
             {"name": "few", "kind": "age-ml", "variant": "few-plans"},
             {"name": "advised", "kind": "age-ml", "variant": "advised", "model": "main"},
         ],
-        ["wilt", "auto_mpg"],
+        [dataset],
         trials=6,
     )
     folder = go(declared, data, tmp_path)
@@ -228,20 +242,20 @@ def test_prioritization_is_compared_under_equal_budgets(data: Path, tmp_path: Pa
         ("few", 0),
         ("advised", 1),
     }
-    for name in ("wilt", "auto_mpg"):
-        for repeat in (0, 1):
-            cells = [r for r in study.results if (r.dataset, r.repeat) == (name, repeat)]
-            assert len({(r.seed, r.partition) for r in cells}) == 1  # so they can be paired
+    for repeat in (0, 1):
+        cells = [r for r in study.results if r.repeat == repeat]
+        assert len({(r.seed, r.partition) for r in cells}) == 1  # so they can be paired
     assert {r.seed for r in study.results} == {3, 4}
     runs = {
         r.system: api.load_run(folder / "runs" / r.system / r.dataset / "0" / str(r.run))
         for r in study.results
-        if (r.dataset, r.repeat) == ("wilt", 0)
+        if r.repeat == 0
     }
     planned = {name: run.planning for name, run in runs.items()}
     assert planned["few"] and planned["seeded"] and planned["advised"]
     assert planned["few"].plans == planned["seeded"].plans[:5]
     assert len(planned["seeded"].plans) == len(planned["advised"].plans) == 6
+    assert len(planned["advised"].shortlist) > 1
     first = runs["advised"].proposals[0].plan
     assert first.fingerprint in planned["advised"].shortlist
     assert "robust_scaler@1" in {node.candidate_id for node in first.walk()}
