@@ -95,7 +95,7 @@ def _run(arguments: argparse.Namespace) -> None:
 
     campaign = load_campaign(arguments.campaign)
     backend = None
-    if campaign.models:
+    if any(s.model and s.variant != "ranked" for s in campaign.systems):
         from ageml.backends import ContainerBackend
 
         backend = ContainerBackend(arguments.image)
