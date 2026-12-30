@@ -37,7 +37,7 @@ def go(what: Campaign, data: Path, tmp_path: Path, **options: Any) -> Path:
     return run_campaign(what, "short", data, tmp_path / "results", **options)
 
 
-@pytest.mark.parametrize("name", ["paper", "clustering"])
+@pytest.mark.parametrize("name", ["paper", "clustering", "prioritization"])
 def test_packaged_campaigns_have_a_short_and_a_full_profile(name: str) -> None:
     found = load_campaign(name)
     assert set(found.profiles) == {"short", "full"}
@@ -53,6 +53,11 @@ def test_packaged_campaigns_have_a_short_and_a_full_profile(name: str) -> None:
         ({"systems": [{"name": "a", "kind": "age-ml", "model": "absent"}]}, "unknown model"),
         ({"systems": [{"name": "a", "kind": "constant"}] * 2}, "distinct"),
         ({"systems": [{"name": "a", "kind": "age-ml", "variant": "no-csp"}]}, "needs a model"),
+        ({"systems": [{"name": "a", "kind": "age-ml", "variant": "ranked"}]}, "needs a model"),
+        (
+            {"systems": [{"name": "a", "kind": "age-ml", "variant": "few-plans", "model": "main"}]},
+            "uses no model",
+        ),
         ({"systems": [{"name": "../a", "kind": "constant"}]}, "pattern"),
         ({"systems": [{"name": "a", "kind": "flaml", "variant": "poor"}]}, "only age-ml"),
     ],
@@ -203,6 +208,47 @@ def test_clustering_is_selected_without_the_known_groups(data: Path, tmp_path: P
     assert best["k-means"] is not None and best["k-means"] > 0.8
     assert best["age-ml"] is not None
     assert "Agreement with known groups" in render(study)
+
+
+def test_prioritization_is_compared_under_equal_budgets(data: Path, tmp_path: Path) -> None:
+    declared = campaign(
+        [
+            {"name": "seeded", "kind": "age-ml"},
+            {"name": "few", "kind": "age-ml", "variant": "few-plans"},
+            {"name": "ranked", "kind": "age-ml", "variant": "ranked", "model": "main"},
+        ],
+        ["wilt", "auto_mpg"],
+        plans=8,
+    )
+    folder = go(declared, data, tmp_path)
+    study = read(folder)
+    assert not any(r.failure for r in study.results)
+    assert {(r.system, r.requests) for r in study.results} == {
+        ("seeded", 0),
+        ("few", 0),
+        ("ranked", 1),
+    }
+    for name in ("wilt", "auto_mpg"):
+        for repeat in (0, 1):
+            cells = [r for r in study.results if (r.dataset, r.repeat) == (name, repeat)]
+            assert len({(r.seed, r.partition) for r in cells}) == 1  # so they can be paired
+    assert {r.seed for r in study.results} == {3, 4}
+    runs = {
+        r.system: api.load_run(folder / "runs" / r.system / r.dataset / "0" / str(r.run))
+        for r in study.results
+        if (r.dataset, r.repeat) == ("wilt", 0)
+    }
+    pools = {
+        name: [p.plan for p in run.planning.plans] if run.planning else []
+        for name, run in runs.items()
+    }
+    assert pools["ranked"] == pools["seeded"] and len(pools["seeded"]) == 8
+    assert pools["few"] == pools["seeded"][:5]
+    assert runs["ranked"].proposals[0].plan == pools["ranked"][2]  # the model's p3
+    assert all(c.revision.origin == "template" for c in runs["ranked"].configurations)
+    text = render(study)
+    assert "Compared with `seeded`" in text and "| ranked |" in text
+    assert "RQ1" not in text and "Differences from the paper" not in text
 
 
 def test_failures_are_recorded_and_counted(
