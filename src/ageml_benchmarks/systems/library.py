@@ -64,19 +64,18 @@ def age_ml(job: Job) -> Outcome:
 
 def _proposed(draft: Draft, job: Job, broker: Broker, journal: Journal) -> Mapping[str, str | None]:
     """The plan a language model proposes when no solver restricts it."""
-    options: dict[str, list[str | None]] = {}
-    for stage in draft.document["pipeline"]:
-        for step in (stage, *(s for r in stage.get("routes", []) for s in r["steps"])):
-            if uses := [c["use"] for c in step.get("candidates", [])]:
-                options[step["id"]] = [*uses, *([None] if step.get("optional") else [])]
+    options: dict[str, list[str | None]] = {
+        name: [*step["candidates"], *([None] if step.get("optional") else [])]
+        for name, step in draft.document["steps"].items()
+    }
     template = FILE_PLAN_PROMPT.read_text(encoding="utf-8")
-    shown = {key: draft.document[key] for key in ("task", "pipeline", "constraints")}
+    shown = {key: draft.document[key] for key in ("task", "pipeline", "steps", "constraints")}
     facts = api.plan(job.data, draft.specification()).profile
     request = LLMRequest(
         purpose="judgment",
         subject=draft.specification().fingerprint,
         llm=broker.llm,
-        prompt="no-csp@1",
+        prompt="no-csp@2",
         prompt_digest=digest(template.encode()),
         text=Template(template).substitute(
             specification=json.dumps(shown, indent=1), facts=facts.model_dump_json(indent=1)

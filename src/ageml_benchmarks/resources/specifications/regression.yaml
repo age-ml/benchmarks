@@ -4,76 +4,69 @@ version: 1
 task: regression
 search: {strategy: random}
 pipeline:
-  - id: preprocessing
-    routes:
-      - id: numeric
-        columns: numeric
-        steps:
-          - id: imputation
-            optional: true
-            candidates:
-              - {use: simple_imputer@1, parameters: {strategy: [mean, median]}}
-              - {use: iterative_imputer@1, parameters: {max_iter: [10]}}
-          - id: discretization
-            optional: true
-            candidates:
-              - {use: k_bins_discretizer@1, parameters: {n_bins: [10], strategy: [quantile]}}
-              - {use: binarizer@1, parameters: {threshold: [0.0]}}
-          - id: normalization
-            optional: true
-            candidates:
-              - {use: power_transformer@1}
-              - {use: robust_scaler@1}
-              - {use: standard_scaler@1}
-              - {use: min_max_scaler@1}
-      # The paper left the treatment of categories to the language model.
-      - id: categorical
-        columns: categorical
-        steps:
-          - {id: filling, candidates: [{use: categorical_imputer@1}]}
-          - {id: encoding, candidates: [{use: one_hot_encoder@1}]}
-  - id: features
+  - parallel:
+      numeric: [imputation, discretization, normalization]
+      categorical: [filling, encoding]
+  - features
+  - model
+steps:
+  imputation:
     optional: true
     candidates:
-      - {use: select_k_best_regression@1, parameters: {k: [5, 10]}}
-      - {use: pca@1, parameters: {n_components: [0.95]}}
-  - id: model
+      simple_imputer@1: {strategy: [mean, median]}
+      iterative_imputer@1: {max_iter: [10]}
+  discretization:
+    optional: true
     candidates:
-      - {use: linear_regression@1}
-      - {use: ridge@1, parameters: {alpha: [1.0, 10.0]}}
-      - {use: lasso@1, parameters: {alpha: [0.01, 0.1]}}
-      - {use: elastic_net@1, parameters: {alpha: [0.01], l1_ratio: [0.5]}}
-      - {use: svr@1, parameters: {kernel: [rbf], C: [1.0, 10.0], epsilon: [0.1]}}
-      - {use: k_neighbors_regressor@1, parameters: {n_neighbors: [5, 11], weights: [distance]}}
-      - {use: random_forest_regressor@1, parameters: {n_estimators: [200], max_depth: [null, 20]}}
-      - use: mlp_regressor@1
-        parameters: {hidden_layer_sizes: [[10], [20]], alpha: [0.001], max_iter: [300]}
+      k_bins_discretizer@1: {n_bins: [10], strategy: [quantile]}
+      binarizer@1: {threshold: [0.0]}
+  normalization:
+    optional: true
+    candidates:
+      power_transformer@1:
+      robust_scaler@1:
+      standard_scaler@1:
+      min_max_scaler@1:
+  # The paper left the treatment of categories to the language model.
+  filling:
+    candidates:
+      categorical_imputer@1:
+  encoding:
+    candidates:
+      one_hot_encoder@1:
+  features:
+    optional: true
+    candidates:
+      select_k_best_regression@1: {k: [5, 10]}
+      pca@1: {n_components: [0.95]}
+  model:
+    candidates:
+      linear_regression@1:
+      ridge@1: {alpha: [1.0, 10.0]}
+      lasso@1: {alpha: [0.01, 0.1]}
+      elastic_net@1: {alpha: [0.01], l1_ratio: [0.5]}
+      svr@1: {kernel: [rbf], C: [1.0, 10.0], epsilon: [0.1]}
+      k_neighbors_regressor@1: {n_neighbors: [5, 11], weights: [distance]}
+      random_forest_regressor@1: {n_estimators: [200], max_depth: [null, 20]}
+      mlp_regressor@1: {hidden_layer_sizes: [[10], [20]], alpha: [0.001], max_iter: [300]}
 constraints:
-  - id: model-needs-normalization
-    when:
-      steps:
-        - step: model
-          use:
-            - linear_regression@1
-            - ridge@1
-            - lasso@1
-            - elastic_net@1
-            - svr@1
-            - mlp_regressor@1
-    require: [{step: normalization}]
-    forbid: [{step: discretization}]
-  - id: neighbors-need-preparation
-    when: {steps: [{step: model, use: [k_neighbors_regressor@1]}]}
-    require: [{step: normalization}, {step: features}]
-  - id: forest-needs-no-normalization
-    when: {steps: [{step: model, use: [random_forest_regressor@1]}]}
-    forbid: [{step: normalization}]
-  - id: pca-needs-normalization
-    when: {steps: [{step: features, use: [pca@1]}]}
-    require: [{step: normalization}]
-  - id: selection-excludes-discretization
-    when: {steps: [{step: features, use: [select_k_best_regression@1]}]}
-    forbid: [{step: discretization}]
-  - id: iterative-imputation-needs-normalization
-    when: {steps: [{step: imputation, use: [iterative_imputer@1]}]}
-    require: [{step: normalization}]
+  model-needs-normalization:
+    if:
+      model: [linear_regression@1, ridge@1, lasso@1, elastic_net@1, svr@1, mlp_regressor@1]
+    require: {normalization: any}
+    forbid: {discretization: any}
+  neighbors-need-preparation:
+    if: {model: k_neighbors_regressor@1}
+    require: {normalization: any, features: any}
+  forest-needs-no-normalization:
+    if: {model: random_forest_regressor@1}
+    forbid: {normalization: any}
+  pca-needs-normalization:
+    if: {features: pca@1}
+    require: {normalization: any}
+  selection-excludes-discretization:
+    if: {features: select_k_best_regression@1}
+    forbid: {discretization: any}
+  iterative-imputation-needs-normalization:
+    if: {imputation: iterative_imputer@1}
+    require: {normalization: any}

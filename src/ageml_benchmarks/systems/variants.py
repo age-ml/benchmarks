@@ -1,7 +1,7 @@
 """Specifications for a dataset, and the ways the paper's ablations change them."""
 
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Set
 from copy import deepcopy
 from dataclasses import dataclass
 from math import ceil
@@ -42,19 +42,19 @@ class Draft:
 
     def unconstrained(self) -> "Draft":
         """Without constraints, apart from the pinned plan if there is one."""
-        rules = [rule for rule in self.document["constraints"] if rule["id"] == PINNED]
-        return self.changed(constraints=rules)
+        rules = self.document["constraints"]
+        return self.changed(constraints={n: rule for n, rule in rules.items() if n == PINNED})
 
 
 def compose(dataset: Dataset, profile: Profile, seed: int, split_seed: int) -> Draft:
     """The general specification of a task, for one dataset and one profile."""
     document = read_yaml(DIR_SPECIFICATIONS / f"{dataset.task}.yaml")
     kinds = {"numeric": dataset.numeric, "categorical": dataset.categorical}
-    routed = document["pipeline"][0]
-    routed["routes"] = [route for route in routed["routes"] if kinds[route["columns"]]]
-    return _pruned(
+    parts = document["pipeline"][0]["parallel"]
+    return _without(
+        {step for kind, steps in parts.items() if not kinds[kind] for step in steps},
         {
-            "constraints": [],
+            "constraints": {},
             **document,
             "columns": dataset.columns.model_dump(mode="json"),
             "evaluation": {
@@ -70,18 +70,17 @@ def compose(dataset: Dataset, profile: Profile, seed: int, split_seed: int) -> D
             },
             "seeds": {"planning": seed, "search": seed, "estimator": [seed]},
             "execution": {"workers": profile.workers, "max_fit_time": profile.max_fit_time},
-        }
+        },
     )
 
 
 def pin(draft: Draft, selection: Mapping[str, str | None]) -> Draft:
     """Admit only the plan with these candidates; the other constraints still apply."""
     rule = {
-        "id": PINNED,
-        "require": [{"step": s, "use": [use]} for s, use in selection.items() if use],
-        "forbid": [{"step": s} for s, use in selection.items() if not use],
+        "require": {step: use for step, use in selection.items() if use},
+        "forbid": {step: "any" for step, use in selection.items() if not use},
     }
-    return draft.changed(constraints=[*draft.document["constraints"], rule])
+    return draft.changed(constraints={**draft.document["constraints"], PINNED: rule})
 
 
 def specialize(draft: Draft, development: pd.DataFrame) -> Draft:
@@ -91,7 +90,7 @@ def specialize(draft: Draft, development: pd.DataFrame) -> Draft:
     numeric = development[list(columns["numeric"])]
     features = len(columns["numeric"]) + len(columns["categorical"])
     rows = len(development)
-    dropped: set[str] = set()  # step ids
+    dropped: set[str] = set()  # steps
     unsuited: set[str] = set()  # candidates
     if not numeric.isna().any(axis=None):
         dropped.add("imputation")
@@ -111,46 +110,49 @@ def specialize(draft: Draft, development: pd.DataFrame) -> Draft:
     if rows < MIN_ROWS_FOR_NETWORKS:
         unsuited.update(NETWORKS)
 
-    def kept(steps: list[Any]) -> list[Any]:
-        steps = [step for step in steps if step["id"] not in dropped]
-        for step in steps:
-            if "routes" in step:
-                for route in step["routes"]:
-                    route["steps"] = kept(route["steps"])
-                continue
-            step["candidates"] = [c for c in step["candidates"] if c["use"] not in unsuited]
-            for candidate in step["candidates"]:
-                if candidate["use"].startswith("select_k_best"):
-                    fewer = {max(5, ceil(features / 10)), max(10, ceil(features / 4))}
-                    candidate["parameters"] = {"k": sorted(min(k, features) for k in fewer)}
-        return steps
-
-    document["pipeline"] = kept(document["pipeline"])
-    return _pruned(document)
+    for step in document["steps"].values():
+        for use in step["candidates"]:
+            if use.startswith("select_k_best"):
+                fewer = {max(5, ceil(features / 10)), max(10, ceil(features / 4))}
+                step["candidates"][use] = {"k": sorted(min(k, features) for k in fewer)}
+    return _without(dropped, document, unsuited)
 
 
-def _pruned(document: dict[str, Any]) -> Draft:
-    """Drop what constraints say about steps and candidates that are no longer there."""
-    present: dict[str, set[str]] = {}
-    for stage in document["pipeline"]:
-        for step in (stage, *(s for r in stage.get("routes", []) for s in r["steps"])):
-            present[step["id"]] = {c["use"] for c in step.get("candidates", [])}
-
-    def alive(atom: Mapping[str, Any]) -> dict[str, Any] | None:
-        if atom["step"] not in present:
-            return None
-        if "use" not in atom:
-            return dict(atom)
-        uses = [use for use in atom["use"] if use in present[atom["step"]]]
-        return {"step": atom["step"], "use": uses} if uses else None
-
-    rules = []
-    for rule in document["constraints"]:
-        when = [alive(atom) for atom in rule["when"]["steps"]]
-        effects = {
-            effect: [atom for atom in map(alive, rule.get(effect, [])) if atom]
-            for effect in ("require", "forbid")
+def _without(
+    dropped: Set[str], document: Mapping[str, Any], unsuited: Set[str] = frozenset()
+) -> Draft:
+    """Leave out steps and candidates, with what the constraints say about them."""
+    first, *others = document["pipeline"]
+    parts = {
+        kind: [step for step in steps if step not in dropped]
+        for kind, steps in first["parallel"].items()
+    }
+    pipeline = [
+        {"parallel": {kind: steps for kind, steps in parts.items() if steps}},
+        *(step for step in others if step not in dropped),
+    ]
+    steps = {
+        name: {
+            **step,
+            "candidates": {u: p for u, p in step["candidates"].items() if u not in unsuited},
         }
-        if None not in when and any(effects.values()):
-            rules.append({"id": rule["id"], "when": {"steps": when}, **effects})
-    return Draft({**document, "constraints": rules})
+        for name, step in document["steps"].items()
+        if name not in dropped
+    }
+
+    def alive(selected: Mapping[str, Any]) -> dict[str, Any]:
+        left = {}
+        for name, wanted in selected.items():
+            uses = [wanted] if isinstance(wanted, str) else wanted
+            offered = steps[name]["candidates"] if name in steps else {}
+            if remaining := [use for use in uses if use in offered or (use == "any" and offered)]:
+                left[name] = "any" if wanted == "any" else remaining
+        return left
+
+    rules = {}
+    for name, rule in document["constraints"].items():
+        condition = alive(rule["if"])
+        effects = {effect: alive(rule.get(effect, {})) for effect in ("require", "forbid")}
+        if len(condition) == len(rule["if"]) and any(effects.values()):
+            rules[name] = {"if": condition, **effects}
+    return Draft({**document, "pipeline": pipeline, "steps": steps, "constraints": rules})
