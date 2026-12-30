@@ -6,7 +6,9 @@ It repeats the experiments of the AGE-ML paper with version 6 of the library, an
 clustering and two comparisons of how to spend the search budget: on plans that a language model
 prefers, or on those that score well.
 Each campaign has a `short` profile, which checks in under an hour that everything works, and a
-`full` one with the paper's budgets.
+`full` one with the paper's budgets. All but `clustering` have an `overnight` one between them: all
+rows, folds and trials of the paper, but four repetitions, twelve minutes per search and fewer
+systems.
 
 ## Run the experiments
 
@@ -18,6 +20,7 @@ uv run ageml-benchmarks run turns                       # do good plans deserve 
 export AGEML_LLM_BASE_URL=http://localhost:11434        # Ollama with the campaign's two models
 uv run ageml-benchmarks run prioritization              # does a model pick better plans?
 uv run ageml-benchmarks run paper                       # --profile full for the real thing
+uv run ageml-benchmarks run turns --profile overnight --until "2027-01-31 08:00"
 uv run ageml-benchmarks report results/paper-short-ID   # rebuild the tables
 ~~~
 

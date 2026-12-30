@@ -1,7 +1,8 @@
 # Do plans that score well deserve more turns than the others?
 # Reviewed templates write every pipeline, so the systems differ only in how they spend the budget.
 name: turns
-seed: 42
+# Not 42: the missing values of california_housing follow from it, so all would be test rows.
+seed: 43
 datasets:
   [wilt, texture, madelon, har, adult, mnist_784, california_housing, ames_housing, auto_mpg]
 systems:
@@ -12,5 +13,8 @@ profiles:
   short:
     {rows: 1000, repeats: 3, folds: 3, trials: 20, max_time: 4m, max_fit_time: 30s,
      workers: 6}
+  overnight:
+    {repeats: 4, folds: 10, trials: 30, max_time: 12m, max_fit_time: 4m, workers: 8,
+     skip: [more-plans]}
   full:
     {repeats: 5, folds: 10, trials: 30, max_time: 1h, max_fit_time: 10m, workers: 8}

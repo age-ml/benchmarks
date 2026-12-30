@@ -1,7 +1,8 @@
 # The experiments of the AGE-ML paper (section 6): predictive performance (RQ1), operational
 # governance (RQ2) and safeguards (RQ3), on its nine datasets and with its search space.
 name: paper
-seed: 42
+# Not 42: the missing values of california_housing follow from it, so all would be test rows.
+seed: 43
 datasets:
   [wilt, texture, madelon, har, adult, mnist_784, california_housing, ames_housing, auto_mpg]
 
@@ -29,4 +30,8 @@ profiles:
   short:
     {rows: 1000, repeats: 2, folds: 3, trials: 3, max_time: 2m, max_fit_time: 30s, workers: 6,
      skip: [hamlet, mlzero-main, mlzero-second]}  # it checks AGE-ML, not the systems it is compared to
+  overnight:
+    {repeats: 4, folds: 10, trials: 30, max_time: 12m, max_fit_time: 4m, workers: 8,
+     skip: [hamlet, mlzero-main, mlzero-second, age-ml-second, no-csp, no-repair, poor-spec,
+            specific-spec]}
   full: {repeats: 5, folds: 10, trials: 30, max_time: 1h, max_fit_time: 10m, workers: 8}

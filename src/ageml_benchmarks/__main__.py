@@ -4,6 +4,7 @@ import argparse
 import os
 import sys
 from collections.abc import Sequence
+from datetime import datetime
 from pathlib import Path
 
 from ageml_benchmarks import __version__
@@ -40,6 +41,11 @@ def _parser() -> argparse.ArgumentParser:
         "--image",
         default=os.environ.get("AGEML_IMAGE") or IMAGE,
         help=f"worker image for model-written source (default: AGEML_IMAGE, or {IMAGE})",
+    )
+    run.add_argument(
+        "--until",
+        type=datetime.fromisoformat,
+        help="start no run that could end later than this local time, such as '2027-01-31 09:00'",
     )
     for command in (download, run):
         command.add_argument(
@@ -109,6 +115,7 @@ def _run(arguments: argparse.Namespace) -> None:
             base_url=arguments.llm_base_url,
             systems=arguments.system,
             datasets=arguments.dataset,
+            until=arguments.until and arguments.until.timestamp(),
             progress=show,
         )
     except Unreachable as error:

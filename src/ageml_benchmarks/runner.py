@@ -7,6 +7,7 @@ import time
 from collections.abc import Callable, Collection
 from importlib import import_module
 from importlib.metadata import PackageNotFoundError, version
+from itertools import product
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +23,7 @@ __all__ = ["Result", "Unreachable", "run_campaign"]
 
 FILE_CAMPAIGN = "campaign.json"
 PACKAGES = ("age-ml", "numpy", "pandas", "scipy", "scikit-learn", "imbalanced-learn")
+OVERRUN = 2  # a cell also asks a language model, refits and tests, outside its budget
 OPTIONAL = ("flaml", "lightgbm", "xgboost")
 
 
@@ -67,12 +69,14 @@ def run_campaign(
     base_url: str | None = None,
     systems: Collection[str] = (),
     datasets: Collection[str] = (),
+    until: float | None = None,
     progress: Callable[[Result], object] = lambda _: None,
 ) -> Path:
     """Run every cell that has no result yet, or only those of some systems or datasets.
 
     The folder is named after everything that can change a result, so a campaign continues only
-    where nothing changed. The address of the model's server is not part of it.
+    where nothing changed. The address of the model's server is not part of it. No cell starts that
+    could end after `until`, in seconds since the epoch.
     """
     if profile not in campaign.profiles:
         raise ValueError(f"unknown profile {profile!r}; use one of {', '.join(campaign.profiles)}")
@@ -112,33 +116,35 @@ def run_campaign(
         name: sample(dataset, frame, size.rows, campaign.seed)
         for name, (dataset, frame) in stored.items()
     }
-    for system, name in cells:
+    # One repetition of everything after another, so that stopping early leaves whole ones.
+    for repeat, (system, name) in product(range(size.repeats), cells):
+        file = folder / "cells" / system.name / name / f"{repeat}.json"
+        if file.is_file():
+            continue
+        if until is not None and time.time() + OVERRUN * size.max_time > until:
+            break
         llm = campaign.models[system.model] if system.model else None
         if llm is not None and base_url is not None:
             llm = llm.model_copy(update={"base_url": base_url})
-        for repeat in range(size.repeats):
-            file = folder / "cells" / system.name / name / f"{repeat}.json"
-            if file.is_file():
-                continue
-            job = Job(
-                system=system,
-                dataset=stored[name][0],
-                data=frames[name],
-                profile=size,
-                repeat=repeat,
-                # As in the paper: when a language model writes, repetitions show its variability.
-                # One that only advises is compared pairwise, so it needs the seeds of the others.
-                seed=campaign.seed + (0 if llm and system.variant != "advised" else repeat),
-                split_seed=campaign.seed,
-                folder=folder / "runs" / system.name / name / str(repeat),
-                llm=llm,
-                backend=backend,
-                broker=broker,
-            )
-            result = _cell(job, name)
-            file.parent.mkdir(parents=True, exist_ok=True)
-            _write(file, result.model_dump_json(indent=2))
-            progress(result)
+        job = Job(
+            system=system,
+            dataset=stored[name][0],
+            data=frames[name],
+            profile=size,
+            repeat=repeat,
+            # As in the paper: when a language model writes, repetitions show its variability.
+            # One that only advises is compared pairwise, so it needs the seeds of the others.
+            seed=campaign.seed + (0 if llm and system.variant != "advised" else repeat),
+            split_seed=campaign.seed,
+            folder=folder / "runs" / system.name / name / str(repeat),
+            llm=llm,
+            backend=backend,
+            broker=broker,
+        )
+        result = _cell(job, name)
+        file.parent.mkdir(parents=True, exist_ok=True)
+        _write(file, result.model_dump_json(indent=2))
+        progress(result)
     return folder
 
 

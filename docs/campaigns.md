@@ -5,7 +5,7 @@ These requirements bind the runner.
 ## What is implemented
 
 A campaign is a YAML file: datasets, systems, language models and profiles. Its cells (system,
-dataset, repetition) run one after another, and each is recorded in
+dataset, repetition) run one after another, each repetition of all systems before the next, and each is recorded in
 `cells/SYSTEM/DATASET/REPEAT.json` once it ends, whether it succeeded or not.
 
 - **Identity.** The result folder is named after a digest of the campaign, the profile, the content
