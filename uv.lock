@@ -10,7 +10,7 @@ resolution-markers = [
 [[package]]
 name = "age-ml"
 version = "6.0.0.dev0"
-source = { git = "https://github.com/age-ml/ageml.git?branch=develop#87c32c4a943736067ff1067b7c80ac2a278fe8f2" }
+source = { git = "https://github.com/age-ml/ageml.git?branch=develop#aa7d0ebe75ff712f25f192f94fa34197e111be97" }
 dependencies = [
     { name = "jinja2" },
     { name = "langchain" },
