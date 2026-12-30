@@ -31,14 +31,22 @@ class System(Record):
         None  # the language model that writes pipelines or says what to try first, if any
     )
     variant: Literal[
-        "reference", "no-csp", "no-repair", "poor", "specific", "advised", "few-plans"
+        "reference",
+        "no-csp",
+        "no-repair",
+        "poor",
+        "specific",
+        "advised",
+        "few-plans",
+        "adaptive",
     ] = "reference"
+    plans: int | None = Field(default=None, ge=1)  # None for as many as trials
     shortlist: int | None = Field(default=None, ge=1)  # preferred plans at most; None for usual
 
     @model_validator(mode="after")
     def _consistent(self) -> "System":
-        if self.kind != "age-ml" and self.variant != "reference":
-            raise ValueError(f"{self.name}: only age-ml has variants")
+        if self.kind != "age-ml" and (self.variant != "reference" or self.plans is not None):
+            raise ValueError(f"{self.name}: only age-ml has variants and plans")
         if self.kind not in ("age-ml", "mlzero") and self.model:
             raise ValueError(f"{self.name}: only age-ml and mlzero have models")
         written = self.kind == "mlzero" or self.variant in ("no-csp", "no-repair", "advised")

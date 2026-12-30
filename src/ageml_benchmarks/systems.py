@@ -9,7 +9,6 @@ from typing import Any
 
 from ageml import api
 from ageml.backends import LocalBackend
-from ageml.defaults import SHORTLIST
 from ageml.domain import digest
 from ageml.evaluation import reference
 from ageml.llm import Broker, Exchange, Journal, LLMFailure, LLMRequest
@@ -23,6 +22,7 @@ from ageml_benchmarks.variants import Draft, compose, pin, specialize
 __all__ = ["KINDS", "Job", "Outcome", "Unreachable"]
 
 REPAIRS = 2
+FEW_PLANS = 5  # about as many as a narrow shortlist
 
 
 def constant(job: Job) -> Outcome:
@@ -135,6 +135,10 @@ def age_ml(job: Job) -> Outcome:
     """AGE-ML with the paper's specification or one of its variants."""
     draft = compose(job.dataset, job.profile, job.seed, job.split_seed)
     variant, violation = job.system.variant, None
+    if plans := FEW_PLANS if variant == "few-plans" else job.system.plans:
+        draft = draft.changed(budget={**draft.document["budget"], "plans": plans})
+    if variant == "adaptive":
+        draft = draft.changed(search={**draft.document["search"], "turns": "adaptive"})
     journal = Journal(10)
     broker = None if job.llm is None else job.broker(job.llm)
     if variant == "poor":
@@ -147,8 +151,6 @@ def age_ml(job: Job) -> Outcome:
             pinned = pin(draft, _proposed(draft, job, broker, journal))
             violation = _violation(pinned, job)
             draft = pinned.unconstrained()
-        if variant == "few-plans":
-            draft = draft.changed(budget={**draft.document["budget"], "plans": SHORTLIST})
         if variant == "advised":
             assert job.llm is not None
             search = {**draft.document["search"], "prioritizer": "llm"}

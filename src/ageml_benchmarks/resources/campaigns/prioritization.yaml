@@ -11,11 +11,11 @@ models:
 systems:
   - {name: seeded, kind: age-ml}  # the baseline of the paired comparison comes first
   - {name: few-plans, kind: age-ml, variant: few-plans}
-  - {name: advised-second, kind: age-ml, variant: advised, model: second}
-  - {name: advised-main-direct, kind: age-ml, variant: advised, model: main-direct}
-  # Three quarters of the plans, the most the library allows: advice without losing variety.
-  - {name: advised-wide, kind: age-ml, variant: advised, model: main-direct, shortlist: 30}
-  - {name: advised-main, kind: age-ml, variant: advised, model: main}
+  - {name: advised-second, kind: age-ml, variant: advised, model: second, shortlist: 5}
+  - {name: advised-main-direct, kind: age-ml, variant: advised, model: main-direct, shortlist: 5}
+  # Three quarters of the plans, as the library does by default: advice without losing variety.
+  - {name: advised-wide, kind: age-ml, variant: advised, model: main-direct}
+  - {name: advised-main, kind: age-ml, variant: advised, model: main, shortlist: 5}
 profiles:
   short:
     {rows: 1000, repeats: 3, folds: 3, trials: 10, max_time: 2m, max_fit_time: 30s,
