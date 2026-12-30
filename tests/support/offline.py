@@ -73,9 +73,10 @@ class OfflineBroker(Broker):
 
     def _send(self, request: LLMRequest) -> Completion:
         names = json.loads(request.response_schema)["required"]
-        if request.purpose == "ranking":
-            best = [{"plan": "p3", "reason": "a guess", "confidence": 0.5}]
-            return Completion(text=json.dumps({"ranking": best}), model="offline")
+        if request.purpose == "preference":
+            scaled = {"step": "normalization", "options": ["robust_scaler@1"]}
+            advice = {"preferences": [{**scaled, "reason": "a guess", "confidence": 0.5}]}
+            return Completion(text=json.dumps(advice), model="offline")
         if request.purpose == "judgment":
             answer = {name: self.selection[name] for name in names}
         else:

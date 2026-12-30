@@ -53,7 +53,7 @@ def test_packaged_campaigns_have_a_short_and_a_full_profile(name: str) -> None:
         ({"systems": [{"name": "a", "kind": "age-ml", "model": "absent"}]}, "unknown model"),
         ({"systems": [{"name": "a", "kind": "constant"}] * 2}, "distinct"),
         ({"systems": [{"name": "a", "kind": "age-ml", "variant": "no-csp"}]}, "needs a model"),
-        ({"systems": [{"name": "a", "kind": "age-ml", "variant": "ranked"}]}, "needs a model"),
+        ({"systems": [{"name": "a", "kind": "age-ml", "variant": "advised"}]}, "needs a model"),
         (
             {"systems": [{"name": "a", "kind": "age-ml", "variant": "few-plans", "model": "main"}]},
             "uses no model",
@@ -215,10 +215,10 @@ def test_prioritization_is_compared_under_equal_budgets(data: Path, tmp_path: Pa
         [
             {"name": "seeded", "kind": "age-ml"},
             {"name": "few", "kind": "age-ml", "variant": "few-plans"},
-            {"name": "ranked", "kind": "age-ml", "variant": "ranked", "model": "main"},
+            {"name": "advised", "kind": "age-ml", "variant": "advised", "model": "main"},
         ],
         ["wilt", "auto_mpg"],
-        plans=8,
+        trials=6,
     )
     folder = go(declared, data, tmp_path)
     study = read(folder)
@@ -226,7 +226,7 @@ def test_prioritization_is_compared_under_equal_budgets(data: Path, tmp_path: Pa
     assert {(r.system, r.requests) for r in study.results} == {
         ("seeded", 0),
         ("few", 0),
-        ("ranked", 1),
+        ("advised", 1),
     }
     for name in ("wilt", "auto_mpg"):
         for repeat in (0, 1):
@@ -238,16 +238,16 @@ def test_prioritization_is_compared_under_equal_budgets(data: Path, tmp_path: Pa
         for r in study.results
         if (r.dataset, r.repeat) == ("wilt", 0)
     }
-    pools = {
-        name: [p.plan for p in run.planning.plans] if run.planning else []
-        for name, run in runs.items()
-    }
-    assert pools["ranked"] == pools["seeded"] and len(pools["seeded"]) == 8
-    assert pools["few"] == pools["seeded"][:5]
-    assert runs["ranked"].proposals[0].plan == pools["ranked"][2]  # the model's p3
-    assert all(c.revision.origin == "template" for c in runs["ranked"].configurations)
+    planned = {name: run.planning for name, run in runs.items()}
+    assert planned["few"] and planned["seeded"] and planned["advised"]
+    assert planned["few"].plans == planned["seeded"].plans[:5]
+    assert len(planned["seeded"].plans) == len(planned["advised"].plans) == 6
+    first = runs["advised"].proposals[0].plan
+    assert first.fingerprint in planned["advised"].shortlist
+    assert "robust_scaler@1" in {node.candidate_id for node in first.walk()}
+    assert all(c.revision.origin == "template" for c in runs["advised"].configurations)
     text = render(study)
-    assert "Compared with `seeded`" in text and "| ranked |" in text
+    assert "Compared with `seeded`" in text and "| advised |" in text
     assert "RQ1" not in text and "Differences from the paper" not in text
 
 
