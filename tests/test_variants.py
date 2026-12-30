@@ -17,9 +17,7 @@ ALL = Dataset(task="regression", target="t", numeric=("n",), categorical=("c",))
 
 
 def steps(document: Mapping[str, Any]) -> dict[str, list[str]]:
-    routes = document["pipeline"][0]["routes"]
-    flat = [step for route in routes for step in route["steps"]] + document["pipeline"][1:]
-    return {step["id"]: [c["use"] for c in step["candidates"]] for step in flat}
+    return {name: list(step["candidates"]) for name, step in document["steps"].items()}
 
 
 @pytest.mark.parametrize("task", ["classification", "regression", "clustering"])
@@ -73,8 +71,8 @@ def test_wide_data_is_reduced_without_slow_steps() -> None:
     draft = specialize(compose(dataset, SHORT, 0, 0), wide.assign(t=["x", "y"] * 1250))
     assert "discretization" not in steps(draft.document)
     assert "k_neighbors_classifier@1" not in steps(draft.document)["model"]
-    (features,) = (s for s in draft.document["pipeline"] if s["id"] == "features")
-    assert features["candidates"][0]["parameters"] == {"k": [50, 125]}
+    candidates = draft.document["steps"]["features"]["candidates"]
+    assert candidates["select_k_best_classification@1"] == {"k": [50, 125]}
     draft.specification()  # its constraints name only what is left
 
 

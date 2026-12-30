@@ -186,7 +186,7 @@ def test_other_ablations_change_one_thing(variant: str, data: Path, tmp_path: Pa
     assert (used.generation.repairs == 0) == (variant == "no-repair")
     assert (not used.constraints) == (variant == "poor")
     # Three features leave nothing to select.
-    assert ("features" not in [s.id for s in used.pipeline]) == (variant == "specific")
+    assert ("features" not in used.steps) == (variant == "specific")
 
 
 def test_an_invented_plan_is_a_violation_and_a_failure(data: Path, tmp_path: Path) -> None:

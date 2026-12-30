@@ -128,10 +128,11 @@ def test_missing_programs_are_reported_before_anything_runs(
 def test_the_knowledge_base_offers_the_models_of_the_specification() -> None:
     document = read_yaml(DIR_SPECIFICATIONS / "classification.yaml")
     text = (DIR_HAMLET / "knowledge.txt").read_text(encoding="utf-8")
-    routes = document["pipeline"][0]["routes"][0]["steps"]
-    for step in [*routes, *document["pipeline"][1:]]:
-        name = "classification" if step["id"] == "model" else step["id"]
-        assert text.count(f"operator({name}, ") == len(step["candidates"]), name
+    numeric, *others = document["pipeline"]
+    for step in [*numeric["parallel"]["numeric"], *others]:
+        name = "classification" if step == "model" else step
+        candidates = document["steps"][step]["candidates"]
+        assert text.count(f"operator({name}, ") == len(candidates), name
 
 
 @posix
