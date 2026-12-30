@@ -9,6 +9,7 @@ from typing import Any
 
 from ageml import api
 from ageml.backends import LocalBackend
+from ageml.defaults import SHORTLIST
 from ageml.domain import digest
 from ageml.evaluation import reference
 from ageml.llm import Broker, Exchange, Journal, LLMFailure, LLMRequest
@@ -146,7 +147,15 @@ def age_ml(job: Job) -> Outcome:
             pinned = pin(draft, _proposed(draft, job, broker, journal))
             violation = _violation(pinned, job)
             draft = pinned.unconstrained()
-        if job.llm is not None:
+        if variant == "few-plans":
+            draft = draft.changed(budget={**draft.document["budget"], "plans": SHORTLIST})
+        if variant == "ranked":
+            assert job.llm is not None
+            draft = draft.changed(
+                llm=job.llm.model_dump(mode="json"),
+                search={**draft.document["search"], "prioritizer": "llm"},
+            )
+        elif job.llm is not None:
             repairs = 0 if variant == "no-repair" else REPAIRS
             draft = draft.changed(
                 llm=job.llm.model_dump(mode="json"),
@@ -156,7 +165,7 @@ def age_ml(job: Job) -> Outcome:
             job.data,
             draft.specification(),
             runs_dir=job.folder,
-            backend=LocalBackend() if job.llm is None else job.backend,
+            backend=job.backend if job.llm and variant != "ranked" else LocalBackend(),
             broker=broker,
         )
     except ValueError as error:

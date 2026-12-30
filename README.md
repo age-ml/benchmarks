@@ -2,7 +2,8 @@
 
 Experiments, baselines and scientific analyses for the AGE-ML library.
 
-It repeats the experiments of the AGE-ML paper with version 6 of the library, and adds clustering.
+It repeats the experiments of the AGE-ML paper with version 6 of the library, and adds
+clustering and a comparison of plan prioritization by language models.
 Each campaign has a `short` profile, which checks in under an hour that everything works, and a
 `full` one with the paper's budgets.
 
@@ -13,6 +14,7 @@ uv sync --locked
 uv run ageml-benchmarks download                        # OpenML datasets, 230 MB in ./data
 uv run ageml-benchmarks run clustering                  # no language model
 export AGEML_LLM_BASE_URL=http://localhost:11434        # Ollama with the campaign's two models
+uv run ageml-benchmarks run prioritization              # does a model pick better plans?
 uv run ageml-benchmarks run paper                       # --profile full for the real thing
 uv run ageml-benchmarks report results/paper-short-ID   # rebuild the tables
 ~~~

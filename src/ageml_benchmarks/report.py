@@ -15,6 +15,7 @@ from ageml_benchmarks.resources import FILE_DIFFERENCES, FILE_PUBLISHED
 from ageml_benchmarks.runner import FILE_CAMPAIGN, Result
 
 MISSING = "\u2013"
+ROLES = ("validation", "test")
 RUNS = 5  # of each published configuration, on each dataset
 
 
@@ -93,9 +94,13 @@ def render(study: Study) -> str:
         )
     if size.skip:
         parts.append(f"Not in this profile: {', '.join(size.skip)}.")
-    parts += _clustering(study) if clustering else _supervised(study)
+    ranked = any(s.variant == "ranked" for s in study.systems)
+    if ranked:
+        parts += _prioritization(study)
+    else:
+        parts += _clustering(study) if clustering else _supervised(study)
     parts += _cost(study) + _failures(study)
-    if not clustering:
+    if not clustering and not ranked:
         parts += ["## Differences from the paper", FILE_DIFFERENCES.read_text(encoding="utf-8")]
     return "\n\n".join(part.strip() for part in parts) + "\n"
 
@@ -113,6 +118,46 @@ def _clustering(study: Study) -> list[str]:
         "Adjusted Rand index on the test rows. No system ever saw the groups.",
         _scores(study, study.systems, lambda r: r.agreement),
     ]
+
+
+def _prioritization(study: Study) -> list[str]:
+    baseline, *others = study.systems
+    parts = [
+        "## Which plans to try first",
+        "All systems choose from the same admissible plans, and get the same folds, trials and "
+        "seeds. `ranked` ones spend three turns in four on the plans that a model shortlisted. "
+        "`few-plans` ones spend all turns on as many arbitrary plans, which separates the effect "
+        "of the model's choice from that of trying fewer plans more often. Time spent on asking "
+        "is not part of the search's budget; see the cost below.",
+        "Balanced accuracy for classification (higher is better); for regression, RMSE relative "
+        "to predicting the mean (lower is better). The average turns the latter into 1 - score.",
+    ]
+    for title, role in zip(("Validation folds", "Test rows"), ROLES, strict=True):
+
+        def score(result: Result, role: str = role) -> float | None:
+            return result.relative(getattr(result, role), role)
+
+        parts += [f"### {title}", _scores(study, study.systems, score, role)]
+    rows = [[s.name, *_paired(study, baseline, s, role)] for s in others for role in ROLES]
+    header = ["System", "Scores", "Mean difference", "Better", "Equal", "Worse"]
+    return [
+        *parts,
+        f"### Compared with `{baseline.name}`",
+        "Each run against the baseline's run on the same dataset with the same seeds. Positive "
+        "differences are improvements.",
+        _table(header, rows),
+    ]
+
+
+def _paired(study: Study, baseline: System, system: System, role: str) -> list[str]:
+    base = {(r.dataset, r.repeat): r.value(role) for r in study.of(baseline)}
+    gains = [
+        round(r.value(role) - base[r.dataset, r.repeat], 6)
+        for r in study.of(system)
+        if (r.dataset, r.repeat) in base
+    ]
+    counts = sum(g > 0 for g in gains), sum(g == 0 for g in gains), sum(g < 0 for g in gains)
+    return [role, f"{fmean(gains):+.3f}" if gains else MISSING, *map(str, counts)]
 
 
 def _supervised(study: Study) -> list[str]:

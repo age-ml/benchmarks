@@ -1,0 +1,20 @@
+# Does a language model choose which admissible plans to try first better than a seeded order does?
+# Reviewed templates write every pipeline, so the systems differ only in how they spend the budget.
+name: prioritization
+seed: 42
+datasets:
+  [wilt, texture, madelon, har, adult, mnist_784, california_housing, ames_housing, auto_mpg]
+models:
+  main: {provider: ollama, model: "gemma4:31b", seed: 42}
+  second: {provider: ollama, model: "gemma4:e2b", seed: 42}
+systems:
+  - {name: seeded, kind: age-ml}  # the baseline of the paired comparison comes first
+  - {name: few-plans, kind: age-ml, variant: few-plans}
+  - {name: ranked-second, kind: age-ml, variant: ranked, model: second}
+  - {name: ranked-main, kind: age-ml, variant: ranked, model: main}
+profiles:
+  short:
+    {rows: 1000, repeats: 3, folds: 3, trials: 10, plans: 40, max_time: 2m, max_fit_time: 30s,
+     workers: 6}
+  full:
+    {repeats: 5, folds: 10, trials: 30, plans: 100, max_time: 1h, max_fit_time: 10m, workers: 8}
