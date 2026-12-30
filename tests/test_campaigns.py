@@ -1,6 +1,7 @@
 """Campaigns run every declared cell, survive failures, resume, and report honestly."""
 
 import json
+import time
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -40,7 +41,7 @@ def go(what: Campaign, data: Path, tmp_path: Path, **options: Any) -> Path:
 @pytest.mark.parametrize("name", ["paper", "clustering", "prioritization", "turns"])
 def test_packaged_campaigns_have_a_short_and_a_full_profile(name: str) -> None:
     found = load_campaign(name)
-    assert set(found.profiles) == {"short", "full"}
+    assert {"short", "full"} <= set(found.profiles) <= {"short", "overnight", "full"}
     full, short = found.profiles["full"], found.profiles["short"]
     assert full.rows is None and (full.folds, full.repeats) == (10, 5)
     assert short.rows == 1000 and short.trials < full.trials
@@ -332,6 +333,28 @@ def test_a_campaign_resumes_only_as_itself(data: Path, tmp_path: Path) -> None:
     assert go(other, data, tmp_path) != folder
     store(data, "wilt", *table("classification", rows=99), {})
     assert go(declared, data, tmp_path) != folder
+
+
+def test_repetitions_are_completed_one_after_another(data: Path, tmp_path: Path) -> None:
+    order: list[tuple[int, str]] = []
+    both = [{"name": "a", "kind": "constant"}, {"name": "b", "kind": "constant"}]
+    done = go(
+        campaign(both, ["wilt"]),
+        data,
+        tmp_path,
+        progress=lambda r: order.append((r.repeat, r.system)),
+    )
+    assert order == [(0, "a"), (0, "b"), (1, "a"), (1, "b")]
+    assert len(read(done).results) == 4
+
+
+def test_no_cell_starts_that_could_pass_the_deadline(data: Path, tmp_path: Path) -> None:
+    declared = campaign([{"name": "constant", "kind": "constant"}], ["wilt"])
+    limit = declared.profiles["short"].max_time
+    late = go(declared, data, tmp_path, until=time.time() + limit / 2)
+    assert "0 of 2 cells" in render(read(late))
+    assert go(declared, data, tmp_path, until=time.time() + 100 * limit) == late
+    assert "2 of 2 cells" in render(read(late))
 
 
 def test_an_unreachable_model_stops_the_campaign(data: Path, tmp_path: Path) -> None:

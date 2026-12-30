@@ -79,6 +79,10 @@ def test_a_campaign_file_runs_and_is_reported(
     }
     file.write_text(json.dumps(declared))
     places = ["--data", str(data), "--results", str(tmp_path / "results")]
+    assert main(["run", str(file), *places, "--until", "2020-01-01 09:00"]) == 0
+    assert "0 of 2 cells" in capsys.readouterr().out
+    with pytest.raises(SystemExit):
+        main(["run", str(file), *places, "--until", "nine"])
     assert main(["run", str(file), *places, "--dataset", "wilt"]) == 0
     assert "1 of 2 cells" in capsys.readouterr().out
     assert main(["run", str(file), *places]) == 0
