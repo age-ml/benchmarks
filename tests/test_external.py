@@ -12,15 +12,15 @@ from typing import Any
 
 import pandas as pd
 import pytest
+from ageml.llm import LLM
 from offline import MODELS, TINY, table
 
-from ageml_benchmarks import external
 from ageml_benchmarks.campaigns import Campaign, Profile, load_campaign
 from ageml_benchmarks.datasets import load, read_yaml, store
-from ageml_benchmarks.jobs import Job, Unreachable
 from ageml_benchmarks.report import read, render
 from ageml_benchmarks.resources import DIR_HAMLET, DIR_SPECIFICATIONS
 from ageml_benchmarks.runner import run_campaign
+from ageml_benchmarks.systems import Job, Unreachable, hamlet, mlzero
 
 PRETEND = Path(__file__).parent / "support" / "pretend"
 CHECKOUT = PRETEND / "checkout"
@@ -139,7 +139,7 @@ def test_hamlet_uses_the_shared_folds_and_never_sees_test_labels(
     data: Path, tmp_path: Path, programs: Path
 ) -> None:
     asked = job(HAMLET, "wilt", data, tmp_path)
-    outcome = external.hamlet(asked)
+    outcome = hamlet.solve(asked)
     assert outcome.failure is None and outcome.validation is not None and outcome.test is not None
     assert outcome.validation > 0.8 and outcome.test > 0.8
     assert (outcome.evaluated, outcome.failed) == (2, 1)  # refused configurations do not count
@@ -164,13 +164,13 @@ def test_hamlet_gets_numbers_and_is_told_about_missing_ones(
     changed = asked.data.copy()
     changed.loc[changed.index[first], column] = "unseen"
     asked = replace(asked, data=changed)
-    external.hamlet(asked)
+    hamlet.solve(asked)
     rows = pd.read_csv(asked.folder / "guest" / "test.csv")
     assert rows[column].iloc[0] == 3  # after the codes of the three known categories
     rule = "mandatory([imputation], classification)"
     assert rule in (asked.folder / "knowledge.txt").read_text()
     asked = replace(asked, data=changed.fillna({"a": 0.0}))
-    external.hamlet(asked)
+    hamlet.solve(asked)
     assert rule not in (asked.folder / "knowledge.txt").read_text()
 
 
@@ -179,7 +179,7 @@ def test_hamlet_without_a_pipeline_is_a_failure(
     data: Path, tmp_path: Path, programs: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     (programs.parent / "bin" / "java").write_text("#!/bin/sh\necho broken theory\n")
-    outcome = external.hamlet(job(HAMLET, "wilt", data, tmp_path))
+    outcome = hamlet.solve(job(HAMLET, "wilt", data, tmp_path))
     assert outcome.failure and "broken theory" in outcome.failure and outcome.validation is None
 
 
@@ -189,7 +189,7 @@ def test_mlzero_is_scored_here_on_the_shared_folds(
     name: str, data: Path, tmp_path: Path, programs: Path
 ) -> None:
     asked = job(MLZERO, name, data, tmp_path, folds=10)
-    outcome = external.mlzero(asked)
+    outcome = mlzero.solve(asked)
     assert outcome.failure is None and outcome.validation is not None and outcome.test is not None
     if name == "wilt":
         assert outcome.validation > 0.8 and outcome.test > 0.8
@@ -214,7 +214,7 @@ def test_predictions_from_other_folds_are_refused(
     data: Path, tmp_path: Path, programs: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     asked = job(MLZERO, "wilt", data, tmp_path, folds=10)
-    evaluator = external.FILE_EVALUATOR
+    evaluator = mlzero.FILE_EVALUATOR
     changed = tmp_path / "checkout"
     for file in CHECKOUT.rglob("*.*"):
         if file.is_file():
@@ -223,7 +223,7 @@ def test_predictions_from_other_folds_are_refused(
     text = (changed / evaluator).read_text()
     (changed / evaluator).write_text(text.replace('"fold": fold', '"fold": 9 - fold'))
     monkeypatch.setenv("AGEML_MLZERO_HOME", str(changed))
-    outcome = external.mlzero(asked)
+    outcome = mlzero.solve(asked)
     assert outcome.validation is None and "folds" in str(outcome.failure)
 
 
@@ -233,12 +233,41 @@ def test_a_silent_model_stops_mlzero(
 ) -> None:
     (programs.parent / "bin" / "podman").write_text("#!/bin/sh\necho no route to host\n")
     with pytest.raises(Unreachable, match="no route to host"):
-        external.mlzero(job(MLZERO, "wilt", data, tmp_path, folds=10))
+        mlzero.solve(job(MLZERO, "wilt", data, tmp_path, folds=10))
+
+
+@pytest.mark.parametrize(
+    ("model", "expected"),
+    [
+        (
+            {"provider": "google_genai"},
+            ("gemini", "https://generativelanguage.googleapis.com/v1beta"),
+        ),
+        (
+            {"provider": "google_genai", "base_url": "http://proxy/"},
+            ("gemini", "http://proxy/v1beta"),
+        ),
+        ({"provider": "openai", "base_url": "http://proxy"}, ("openai", "http://proxy/v1")),
+        ({"provider": "openai"}, None),
+    ],
+)
+def test_mlzero_reaches_the_declared_provider(
+    model: dict[str, str], expected: tuple[str, str] | None, data: Path, tmp_path: Path
+) -> None:
+    asked = replace(
+        job(MLZERO, "wilt", data, tmp_path), llm=LLM.model_validate({"model": "one", **model})
+    )
+    if expected is None:
+        with pytest.raises(ValueError, match="base_url"):
+            mlzero.settings(asked, {"llm": {"provider": "bedrock"}})
+        return
+    settings, _ = mlzero.settings(asked, {"llm": {"provider": "bedrock"}})
+    assert (settings["llm"]["provider"], settings["llm"]["proxy_url"]) == expected
 
 
 def test_mlzero_needs_ten_folds(data: Path, tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="ten folds"):
-        external.mlzero(job(MLZERO, "wilt", data, tmp_path))
+        mlzero.solve(job(MLZERO, "wilt", data, tmp_path))
 
 
 @posix

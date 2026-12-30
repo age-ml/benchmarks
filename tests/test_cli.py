@@ -102,7 +102,7 @@ def test_only_campaigns_that_run_model_written_source_need_a_container(
     def absent(*_: object) -> None:
         raise ValueError("no container")
 
-    monkeypatch.setattr("ageml.backends.ContainerBackend", absent)
+    monkeypatch.setattr("ageml.execution.ContainerBackend", absent)
     assert main(["run", "paper", "--data", str(tmp_path)]) == 2
     assert "no container" in capsys.readouterr().err
     assert main(["run", "prioritization", "--data", str(tmp_path)]) == 2

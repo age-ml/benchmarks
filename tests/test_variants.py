@@ -10,7 +10,7 @@ from ageml import api
 
 from ageml_benchmarks.campaigns import load_campaign
 from ageml_benchmarks.datasets import Dataset
-from ageml_benchmarks.variants import compose, pin, specialize
+from ageml_benchmarks.systems.variants import compose, pin, specialize
 
 SHORT = load_campaign("paper").profiles["short"]
 ALL = Dataset(task="regression", target="t", numeric=("n",), categorical=("c",))

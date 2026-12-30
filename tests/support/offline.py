@@ -7,7 +7,7 @@ from typing import Any, ClassVar
 
 import numpy as np
 import pandas as pd
-from ageml.backends import LocalBackend
+from ageml.execution import LocalBackend
 from ageml.llm import Broker, Completion, LLMRequest
 
 MODELS = {
