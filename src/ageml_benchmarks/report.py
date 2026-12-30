@@ -127,7 +127,8 @@ def _prioritization(study: Study) -> list[str]:
         "All systems obey the same constraints, and get the same folds, trials and seeds. "
         "`advised` ones spend three turns in four on plans that follow a model's preferences. "
         "`few-plans` ones spend all turns on as many arbitrary plans, which separates the effect "
-        "of the model's preferences from that of trying fewer plans more often. Time spent on "
+        "of the model's preferences from that of trying fewer plans more often. `advised-wide` has "
+        "so many preferred plans that few get a second turn. Time spent on "
         "asking is not part of the search's budget; see the cost below.",
         "Balanced accuracy for classification (higher is better); for regression, RMSE relative "
         "to predicting the mean (lower is better). The average turns the latter into 1 - score.",

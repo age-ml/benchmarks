@@ -33,6 +33,7 @@ class System(Record):
     variant: Literal[
         "reference", "no-csp", "no-repair", "poor", "specific", "advised", "few-plans"
     ] = "reference"
+    shortlist: int | None = Field(default=None, ge=1)  # preferred plans at most; None for usual
 
     @model_validator(mode="after")
     def _consistent(self) -> "System":
@@ -45,6 +46,8 @@ class System(Record):
             raise ValueError(f"{self.name} needs a model")
         if self.variant == "few-plans" and self.model:
             raise ValueError(f"{self.name} uses no model")
+        if self.variant != "advised" and self.shortlist is not None:
+            raise ValueError(f"{self.name} has no shortlist")
         return self
 
 

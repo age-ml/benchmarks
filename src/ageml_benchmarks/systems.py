@@ -151,10 +151,10 @@ def age_ml(job: Job) -> Outcome:
             draft = draft.changed(budget={**draft.document["budget"], "plans": SHORTLIST})
         if variant == "advised":
             assert job.llm is not None
-            draft = draft.changed(
-                llm=job.llm.model_dump(mode="json"),
-                search={**draft.document["search"], "prioritizer": "llm"},
-            )
+            search = {**draft.document["search"], "prioritizer": "llm"}
+            if job.system.shortlist is not None:
+                search["shortlist"] = job.system.shortlist
+            draft = draft.changed(llm=job.llm.model_dump(mode="json"), search=search)
         elif job.llm is not None:
             repairs = 0 if variant == "no-repair" else REPAIRS
             draft = draft.changed(

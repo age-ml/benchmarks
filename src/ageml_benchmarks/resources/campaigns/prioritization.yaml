@@ -13,6 +13,8 @@ systems:
   - {name: few-plans, kind: age-ml, variant: few-plans}
   - {name: advised-second, kind: age-ml, variant: advised, model: second}
   - {name: advised-main-direct, kind: age-ml, variant: advised, model: main-direct}
+  # Three quarters of the plans, the most the library allows: advice without losing variety.
+  - {name: advised-wide, kind: age-ml, variant: advised, model: main-direct, shortlist: 30}
   - {name: advised-main, kind: age-ml, variant: advised, model: main}
 profiles:
   short:
