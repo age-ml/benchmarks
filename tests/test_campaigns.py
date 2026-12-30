@@ -37,7 +37,7 @@ def go(what: Campaign, data: Path, tmp_path: Path, **options: Any) -> Path:
     return run_campaign(what, "short", data, tmp_path / "results", **options)
 
 
-@pytest.mark.parametrize("name", ["paper", "clustering", "prioritization"])
+@pytest.mark.parametrize("name", ["paper", "clustering", "prioritization", "turns"])
 def test_packaged_campaigns_have_a_short_and_a_full_profile(name: str) -> None:
     found = load_campaign(name)
     assert set(found.profiles) == {"short", "full"}
@@ -59,6 +59,7 @@ def test_packaged_campaigns_have_a_short_and_a_full_profile(name: str) -> None:
             "uses no model",
         ),
         ({"systems": [{"name": "a", "kind": "age-ml", "shortlist": 7}]}, "no shortlist"),
+        ({"systems": [{"name": "a", "kind": "flaml", "plans": 3}]}, "only age-ml"),
         ({"systems": [{"name": "../a", "kind": "constant"}]}, "pattern"),
         ({"systems": [{"name": "a", "kind": "flaml", "variant": "poor"}]}, "only age-ml"),
     ],
@@ -263,6 +264,32 @@ def test_prioritization_is_compared_under_equal_budgets(
     text = render(study)
     assert "Compared with `seeded`" in text and "| advised |" in text
     assert "RQ1" not in text and "Differences from the paper" not in text
+
+
+def test_equal_and_adaptive_turns_are_compared_on_the_same_plans(
+    data: Path, tmp_path: Path
+) -> None:
+    declared = campaign(
+        [
+            {"name": "equal", "kind": "age-ml", "plans": 3},
+            {"name": "adaptive", "kind": "age-ml", "plans": 3, "variant": "adaptive"},
+        ],
+        ["wilt"],
+        trials=6,
+        repeats=1,
+    )
+    folder = go(declared, data, tmp_path)
+    study = read(folder)
+    runs = {
+        r.system: api.load_run(folder / "runs" / r.system / "wilt/0" / str(r.run))
+        for r in study.results
+    }
+    equal, adaptive = runs["equal"], runs["adaptive"]
+    assert equal.planning and adaptive.planning and equal.planning.plans == adaptive.planning.plans
+    assert len(equal.planning.plans) == 3 and len(equal.proposals) == len(adaptive.proposals) == 6
+    assert (equal.request.search.turns, adaptive.request.search.turns) == ("equal", "adaptive")
+    text = render(study)
+    assert "Compared with `equal`" in text and "RQ1" not in text
 
 
 def test_failures_are_recorded_and_counted(
