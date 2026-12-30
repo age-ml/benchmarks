@@ -1,7 +1,6 @@
-# The paper's general specification for regression, in the format of version 6. Columns,
-# evaluation, budget and seeds come from the campaign.
+# The paper's general specification for regression, in the format of version 6. Evaluation,
+# budget and seeds come from the campaign, and columns from the dataset.
 version: 1
-task: regression
 search: {strategy: random}
 pipeline:
   - parallel:

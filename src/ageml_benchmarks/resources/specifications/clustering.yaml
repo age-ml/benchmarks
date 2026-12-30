@@ -1,6 +1,5 @@
 # Columns, evaluation, budget and seeds come from the campaign.
 version: 1
-task: clustering
 search: {strategy: random}
 pipeline:
   - parallel:

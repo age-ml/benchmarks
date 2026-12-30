@@ -8,7 +8,8 @@ from math import ceil
 from typing import Any
 
 import pandas as pd
-from ageml.specification import Specification, load_specification
+from ageml.domain import ColumnRoles
+from ageml.specification import BoundSpecification, bind, load_specification
 
 from ageml_benchmarks.campaigns import METRICS, Profile
 from ageml_benchmarks.datasets import Dataset, read_yaml
@@ -30,12 +31,14 @@ NETWORKS = ("mlp_classifier@1", "mlp_regressor@1")
 
 @dataclass(frozen=True)
 class Draft:
-    """A specification document that variants can still change."""
+    """A specification document, with its task and columns, that variants can still change."""
 
     document: Mapping[str, Any]
 
-    def specification(self) -> Specification:
-        return load_specification(json.dumps(self.document))
+    def specification(self) -> BoundSpecification:
+        reusable = {k: v for k, v in self.document.items() if k not in ("task", "columns")}
+        columns = ColumnRoles.model_validate_json(json.dumps(self.document["columns"]))
+        return bind(load_specification(json.dumps(reusable)), self.document["task"], columns)
 
     def changed(self, **sections: Any) -> "Draft":
         return Draft({**deepcopy(dict(self.document)), **sections})
@@ -56,6 +59,7 @@ def compose(dataset: Dataset, profile: Profile, seed: int, split_seed: int) -> D
         {
             "constraints": {},
             **document,
+            "task": dataset.task,
             "columns": dataset.columns.model_dump(mode="json"),
             "evaluation": {
                 "metric": METRICS[dataset.task],
