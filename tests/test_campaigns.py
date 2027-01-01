@@ -426,12 +426,15 @@ def test_cells_can_share_a_cluster(data: Path, tmp_path: Path) -> None:
             Shared.most = max(Shared.most, len(self.cells))
             return super().execute(workspace, seconds, cancel)
 
-    declared = campaign([{"name": "a", "kind": "age-ml"}], ["wilt", "auto_mpg"])
+    # One fit at a time in each cell, and patience, since small machines run four cells at once.
+    patient = {"workers": 1, "max_time": "10m", "max_fit_time": "5m"}
+    declared = campaign([{"name": "a", "kind": "age-ml"}], ["wilt", "auto_mpg"], **patient)
     folder = go(declared, data, tmp_path, fits=Shared(), at_once=4)
     alone = go(declared, data, tmp_path)
     assert folder != alone  # where fits ran is part of a campaign's identity
     assert Shared.most == 4
     together, apart = read(folder).results, read(alone).results
+    assert not [r.failure for r in (*together, *apart) if r.failure]
     assert [(r.validation, r.test) for r in together] == [(r.validation, r.test) for r in apart]
 
 
