@@ -8,7 +8,7 @@ license-files = ["LICENSE"]
 authors = [{ name = "Giovanni Ciatto", email = "giovanni.ciatto@unibo.it" }]
 requires-python = ">=3.12,<3.13"
 dependencies = [
-    "age-ml[imbalance]==6.0.0.dev0",
+    "age-ml[imbalance,nomad,tpe]==6.0.0.dev0",
     "pandas>=3.1.2",
     "pydantic>=2.12",
     "ruamel-yaml>=0.18",

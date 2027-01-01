@@ -30,8 +30,7 @@ def clustering(study: Study) -> list[str]:
 
 
 def prioritization(study: Study) -> list[str]:
-    baseline, *others = study.systems
-    parts = [
+    return [
         "## Which plans to try first",
         "All systems obey the same constraints, and get the same folds, trials and seeds. "
         "`advised` ones spend three turns in four on plans that follow a model's preferences. "
@@ -40,6 +39,27 @@ def prioritization(study: Study) -> list[str]:
         "so many preferred plans that few get a second turn. `adaptive` ones give more turns to "
         "the plans that score well on validation folds. Time spent on "
         "asking is not part of the search's budget; see the cost below.",
+        *_compared(study),
+    ]
+
+
+def tuning(study: Study) -> list[str]:
+    return [
+        "## How to choose values",
+        "All systems search the same pipelines and ranges, and get the same folds, trials, time "
+        "and seeds. `random` ones draw values blindly; `tpe` ones learn from earlier scores, after "
+        "ten random trials of each pipeline. Where time ends before the trials, `Trials` below is "
+        "what each completed.",
+        *_compared(study),
+        "### Trials",
+        scores_table(study, study.systems, lambda r: r.evaluated),
+    ]
+
+
+def _compared(study: Study) -> list[str]:
+    """Scores of every system, and the differences from the first one, pair by pair."""
+    baseline, *others = study.systems
+    parts = [
         "Balanced accuracy for classification (higher is better); for regression, RMSE relative "
         "to predicting the mean (lower is better). The average turns the latter into 1 - score.",
     ]

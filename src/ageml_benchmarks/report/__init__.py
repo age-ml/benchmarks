@@ -40,11 +40,14 @@ def render(study: Study) -> str:
     if size.skip:
         parts.append(f"Not in this profile: {', '.join(size.skip)}.")
     advised = any(s.variant in ("advised", "adaptive") for s in study.systems)
-    if advised:
+    tuned = any(s.strategy for s in study.systems)
+    if tuned:
+        parts += sections.tuning(study)
+    elif advised:
         parts += sections.prioritization(study)
     else:
         parts += sections.clustering(study) if clusters else sections.supervised(study)
     parts += sections.cost(study) + sections.failures(study)
-    if not clusters and not advised:
+    if not clusters and not advised and not tuned:
         parts += ["## Differences from the paper", FILE_DIFFERENCES.read_text(encoding="utf-8")]
     return "\n\n".join(part.strip() for part in parts) + "\n"

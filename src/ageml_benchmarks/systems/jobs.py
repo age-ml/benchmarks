@@ -1,9 +1,10 @@
 """What one cell of a campaign asks of a system, and what the system answers."""
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import cached_property
 from pathlib import Path
+from threading import Event
 from typing import Any
 
 import numpy as np
@@ -18,7 +19,7 @@ from ageml_benchmarks.datasets import Dataset
 
 
 class Unreachable(Exception):
-    """The language model did not answer, which says nothing about the system under test."""
+    """A language model or the cluster is away, which says nothing about the system under test."""
 
 
 class Outcome(Record):
@@ -52,6 +53,8 @@ class Job:
     llm: LLM | None = None
     backend: Backend | None = None  # where model-written source may run
     broker: Callable[[LLM], Broker] = Broker.open
+    fits: Backend | None = None  # where reviewed templates run, if not in local processes
+    cancel: Event = field(default_factory=Event)  # shared by the cells that run at once
 
     @cached_property
     def split(self) -> Partition:

@@ -1,0 +1,40 @@
+# Four pipelines, one for each model, with ranges of values to tune. Evaluation, budget and seeds
+# come from the campaign, and columns from the dataset.
+version: 1
+search: {strategy: random, batch: 7}  # as many as the workers, so that none waits
+pipeline:
+  - parallel:
+      numeric: [imputation, normalization]
+      categorical: [filling, encoding]
+  - model
+steps:
+  imputation:
+    candidates:
+      simple_imputer@1: {strategy: [median]}
+  normalization:
+    candidates:
+      standard_scaler@1:
+  filling:
+    candidates:
+      categorical_imputer@1:
+  encoding:
+    candidates:
+      one_hot_encoder@1:
+  model:
+    candidates:
+      hist_gradient_boosting_regressor@1:
+        learning_rate: {low: 0.01, high: 0.5, log: true}
+        max_iter: {low: 30, high: 300, log: true}
+        max_leaf_nodes: {low: 7, high: 127, log: true}
+        min_samples_leaf: {low: 5, high: 100, log: true}
+        l2_regularization: {low: 0.000001, high: 10.0, log: true}
+      random_forest_regressor@1:
+        n_estimators: {low: 50, high: 300, log: true}
+        max_depth: {low: 3, high: 30}
+        min_samples_leaf: {low: 1, high: 20, log: true}
+        max_features: {low: 0.05, high: 1.0, log: true}
+      k_neighbors_regressor@1:
+        n_neighbors: {low: 1, high: 50, log: true}
+        weights: [uniform, distance]
+      ridge@1:
+        alpha: {low: 0.0001, high: 10000.0, log: true}

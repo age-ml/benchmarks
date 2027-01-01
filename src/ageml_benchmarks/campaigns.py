@@ -40,6 +40,7 @@ class System(Record):
         "few-plans",
         "adaptive",
     ] = "reference"
+    strategy: Literal["random", "tpe"] | None = None  # set: values are tuned within wide ranges
     plans: int | None = Field(default=None, ge=1)  # None for as many as trials
     shortlist: int | None = Field(default=None, ge=1)  # preferred plans at most; None for usual
 
@@ -47,6 +48,8 @@ class System(Record):
     def _consistent(self) -> "System":
         if self.kind != "age-ml" and (self.variant != "reference" or self.plans is not None):
             raise ValueError(f"{self.name}: only age-ml has variants and plans")
+        if self.strategy and (self.kind != "age-ml" or self.variant != "reference"):
+            raise ValueError(f"{self.name}: only age-ml's reference variant has a strategy")
         if self.kind not in ("age-ml", "mlzero") and self.model:
             raise ValueError(f"{self.name}: only age-ml and mlzero have models")
         written = self.kind == "mlzero" or self.variant in ("no-csp", "no-repair", "advised")

@@ -20,7 +20,7 @@ FEW_PLANS = 5  # about as many as a narrow shortlist
 
 def age_ml(job: Job) -> Outcome:
     """AGE-ML with the paper's specification or one of its variants."""
-    draft = compose(job.dataset, job.profile, job.seed, job.split_seed)
+    draft = compose(job.dataset, job.profile, job.seed, job.split_seed, job.system.strategy)
     variant, violation = job.system.variant, None
     if plans := FEW_PLANS if variant == "few-plans" else job.system.plans:
         draft = draft.changed(budget={**draft.document["budget"], "plans": plans})
@@ -54,11 +54,14 @@ def age_ml(job: Job) -> Outcome:
             job.data,
             draft.specification(),
             runs_dir=job.folder,
-            backend=job.backend if job.llm and variant != "advised" else LocalBackend(),
+            backend=job.backend if job.llm and variant != "advised" else job.fits or LocalBackend(),
             broker=broker,
+            cancel=job.cancel,
         )
     except ValueError as error:
         return _used(Outcome(violation=violation, failure=str(error)), journal.exchanges)
+    if job.cancel.is_set():
+        raise Unreachable(getattr(job.fits, "stopped", None) or "another cell stopped the campaign")
     return _used(_read(job, report, violation), [*journal.exchanges, *report.exchanges])
 
 

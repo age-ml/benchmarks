@@ -5,6 +5,7 @@ import os
 import sys
 from collections.abc import Sequence
 from datetime import datetime
+from math import ceil
 from pathlib import Path
 
 from ageml_benchmarks import __version__
@@ -46,6 +47,22 @@ def _parser() -> argparse.ArgumentParser:
         "--until",
         type=datetime.fromisoformat,
         help="start no run that could end later than this local time, such as '2027-01-31 09:00'",
+    )
+    run.add_argument(
+        "--repeat", type=int, action="append", default=[], help="only this one, from 0 (repeatable)"
+    )
+    run.add_argument(
+        "--nomad",
+        type=int,
+        metavar="CONTAINERS",
+        help="fit reviewed templates on the cluster that the NOMAD_ variables name",
+    )
+    run.add_argument(
+        "--at-once",
+        type=int,
+        default=1,
+        metavar="CELLS",
+        help="cells to run together, sharing the cluster's containers (default: 1)",
     )
     for command in (download, run):
         command.add_argument(
@@ -105,6 +122,19 @@ def _run(arguments: argparse.Namespace) -> None:
         from ageml.execution import ContainerBackend
 
         backend = ContainerBackend(arguments.image)
+    if arguments.at_once < 1 or (arguments.at_once > 1 and not arguments.nomad):
+        raise ValueError("--at-once needs --nomad: cells on one machine would disturb each other")
+    fits = None
+    if arguments.nomad:
+        from ageml.execution import NomadBackend
+
+        if any(s.kind != "age-ml" for s in campaign.systems):
+            raise ValueError("--nomad suits only campaigns made of age-ml systems")
+        if arguments.profile not in campaign.profiles:
+            raise ValueError(f"unknown profile {arguments.profile!r}")
+        workers = campaign.profiles[arguments.profile].workers * arguments.at_once
+        fits = NomadBackend(arguments.nomad, slots=ceil(workers / arguments.nomad))
+        fits.start(lambda message: print(message, file=sys.stderr, flush=True))
     try:
         folder = run_campaign(
             campaign,
@@ -117,10 +147,16 @@ def _run(arguments: argparse.Namespace) -> None:
             datasets=arguments.dataset,
             until=arguments.until and arguments.until.timestamp(),
             progress=show,
+            repeats=arguments.repeat,
+            fits=fits,
+            at_once=arguments.at_once,
         )
     except Unreachable as error:
-        message = f"{error}; the same command continues once the model answers"
+        message = f"{error}; the same command continues once this is solved"
         raise ValueError(message) from None
+    finally:
+        if fits is not None:
+            fits.close()
     print(write(folder))
     print(f"Results: {folder}", file=sys.stderr)
 

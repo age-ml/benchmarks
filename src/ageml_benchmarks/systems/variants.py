@@ -49,9 +49,18 @@ class Draft:
         return self.changed(constraints={n: rule for n, rule in rules.items() if n == PINNED})
 
 
-def compose(dataset: Dataset, profile: Profile, seed: int, split_seed: int) -> Draft:
-    """The general specification of a task, for one dataset and one profile."""
-    document = read_yaml(DIR_SPECIFICATIONS / f"{dataset.task}.yaml")
+def compose(
+    dataset: Dataset, profile: Profile, seed: int, split_seed: int, strategy: str | None = None
+) -> Draft:
+    """The general specification of a task, for one dataset and one profile.
+
+    Strategies are compared on ranges: the paper's short lists of values leave nothing to learn.
+    """
+    name = f"{dataset.task}-ranges" if strategy else dataset.task
+    document = read_yaml(DIR_SPECIFICATIONS / f"{name}.yaml")
+    search = {**document["search"], "prioritizer": "none"}  # a model helps only where declared
+    if strategy:
+        search["strategy"] = strategy
     kinds = {"numeric": dataset.numeric, "categorical": dataset.categorical}
     parts = document["pipeline"][0]["parallel"]
     return _without(
@@ -59,6 +68,8 @@ def compose(dataset: Dataset, profile: Profile, seed: int, split_seed: int) -> D
         {
             "constraints": {},
             **document,
+            "search": search,
+            "assistance": {"mode": "off"},
             "task": dataset.task,
             "columns": dataset.columns.model_dump(mode="json"),
             "evaluation": {

@@ -17,6 +17,9 @@ dataset, repetition) run one after another, each repetition of all systems befor
   only for systems without a language model.
 - **Failures.** A failing system leaves a record with the reason and counts as zero in averages. If
   a model's server cannot be reached, the campaign stops instead, and the cell is not recorded.
+- **Clusters.** With `--nomad`, only fits go to the cluster; `--at-once` cells share its containers,
+  at most three of one dataset. Scores and records stay here. If the cluster is lost, the cells
+  that were running leave no record. Seconds then include waiting for slots and moving files.
 - **Limits.** An interrupted cell starts again from the beginning. FLAML treats its time as a
   target. The size of the space of admissible plans, which the paper reports, is not computed.
 

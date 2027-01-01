@@ -3,10 +3,10 @@
 Experiments, baselines and scientific analyses for the AGE-ML library.
 
 It repeats the experiments of the AGE-ML paper with version 6 of the library, and adds
-clustering and two comparisons of how to spend the search budget: on plans that a language model
-prefers, or on those that score well.
+clustering and three comparisons of how to spend the search budget: on plans that a language model
+prefers, on those that score well, or on values that earlier scores suggest (TPE).
 Each campaign has a `short` profile, which checks in under an hour that everything works, and a
-`full` one with the paper's budgets. All but `clustering` have an `overnight` one between them: all
+`full` one with the paper's budgets. All but `clustering` and `tpe` have an `overnight` one between them: all
 rows, folds and trials of the paper, but four repetitions, twelve minutes per search and fewer
 systems.
 
@@ -19,6 +19,7 @@ uv run ageml-benchmarks run clustering                  # no language model
 uv run ageml-benchmarks run turns                       # do good plans deserve more trials?
 export AGEML_LLM_BASE_URL=http://localhost:11434        # Ollama with the campaign's two models
 uv run ageml-benchmarks run prioritization              # does a model pick better plans?
+uv run ageml-benchmarks run tpe                         # does TPE beat random search?
 uv run ageml-benchmarks run paper                       # --profile full for the real thing
 uv run ageml-benchmarks run turns --profile overnight --until "2027-01-31 08:00"
 uv run ageml-benchmarks report results/paper-short-ID   # rebuild the tables
@@ -28,6 +29,14 @@ On macOS, `flaml` also needs `brew install libomp`. The paper campaign needs Pod
 because source written by a model runs only in a container. Interrupting is safe: the same command
 continues with the cells that lack a result. `--system` and `--dataset` restrict a run. Each result
 folder holds `report.md`, `results.csv`, one record per cell and every AGE-ML run.
+
+Campaigns made only of AGE-ML can use a [Nomad cluster](https://github.com/age-ml/ageml/blob/develop/docs/api.md#nomad),
+which needs no preparation. Cells then run together and share its containers; here 14 cells with
+7 fits each, on 7 containers of 14 cores:
+
+~~~bash
+uv run ageml-benchmarks run tpe --profile full --nomad 7 --at-once 14
+~~~
 
 | Paper | Systems in `paper` |
 |---|---|

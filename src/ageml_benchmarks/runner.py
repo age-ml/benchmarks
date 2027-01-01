@@ -1,29 +1,32 @@
-"""Runs the cells of a campaign one after another, recording each as soon as it ends."""
+"""Runs the cells of a campaign, recording each as soon as it ends."""
 
 import json
 import os
 import platform
 import time
 from collections.abc import Callable, Collection
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from importlib import import_module
 from importlib.metadata import PackageNotFoundError, version
 from itertools import product
 from pathlib import Path
+from threading import Event
 from typing import Any
 
 from ageml.domain import Task, digest
 from ageml.execution import Backend
 from ageml.llm import LLM, Broker
 
-from ageml_benchmarks.campaigns import METRICS, Campaign
+from ageml_benchmarks.campaigns import METRICS, Campaign, System
 from ageml_benchmarks.datasets import load, sample
 from ageml_benchmarks.systems import KINDS, Job, Outcome, Unreachable, constant, identify
 
 __all__ = ["Result", "Unreachable", "run_campaign"]
 
 FILE_CAMPAIGN = "campaign.json"
-PACKAGES = ("age-ml", "numpy", "pandas", "scipy", "scikit-learn", "imbalanced-learn")
+PACKAGES = ("age-ml", "numpy", "pandas", "scipy", "scikit-learn", "imbalanced-learn", "optuna")
 OVERRUN = 2  # a cell also asks a language model, refits and tests, outside its budget
+SAME_DATASET = 3  # cells at once, as each fit takes a copy of its rows to this disk
 OPTIONAL = ("flaml", "lightgbm", "xgboost")
 
 
@@ -69,30 +72,22 @@ def run_campaign(
     base_url: str | None = None,
     systems: Collection[str] = (),
     datasets: Collection[str] = (),
+    repeats: Collection[int] = (),
     until: float | None = None,
+    fits: Backend | None = None,
+    at_once: int = 1,
     progress: Callable[[Result], object] = lambda _: None,
 ) -> Path:
-    """Run every cell that has no result yet, or only those of some systems or datasets.
+    """Run every cell that has no result yet, or only those of some systems, datasets or repeats.
 
     The folder is named after everything that can change a result, so a campaign continues only
     where nothing changed. The address of the model's server is not part of it. No cell starts that
-    could end after `until`, in seconds since the epoch.
+    could end after `until`, in seconds since the epoch. With `fits`, the reviewed templates of
+    `at_once` cells run there together; a cluster is part of the folder's identity.
     """
-    if profile not in campaign.profiles:
-        raise ValueError(f"unknown profile {profile!r}; use one of {', '.join(campaign.profiles)}")
-    if unknown := {*systems} - {s.name for s in campaign.systems}:
-        raise ValueError(f"unknown system: {', '.join(sorted(unknown))}")
-    if unknown := {*datasets} - {*campaign.datasets}:
-        raise ValueError(f"not in this campaign: {', '.join(sorted(unknown))}")
+    cells = chosen(campaign, profile, systems, datasets, repeats)
     size = campaign.profiles[profile]
-    if skipped := {*systems} & {*size.skip}:
-        raise ValueError(f"profile {profile} skips {', '.join(sorted(skipped))}")
-    cells = [
-        (system, name)
-        for system, name in campaign.cells(profile)
-        if (not systems or system.name in systems) and (not datasets or name in datasets)
-    ]
-    external = identify({system.kind for system, _ in cells})
+    external = identify({system.kind for _, system, _ in cells})
     stored = {name: load(name, data) for name in campaign.datasets}
     record = {
         "campaign": campaign.model_dump(mode="json"),
@@ -105,24 +100,21 @@ def run_campaign(
             "platform": platform.platform(),
             "image": backend.image if backend else None,
             **({"external": external} if external else {}),
+            **({"fits": type(fits).__name__} if fits else {}),
             "datasets": {name: dataset.sha256 for name, (dataset, _) in stored.items()},
         },
     }
     text = json.dumps(record, indent=2, sort_keys=True)
     folder = results / f"{campaign.name}-{profile}-{digest(text.encode())[:8]}"
     folder.mkdir(parents=True, exist_ok=True)
-    _write(folder / FILE_CAMPAIGN, text)
+    write_file(folder / FILE_CAMPAIGN, text)
     frames = {
         name: sample(dataset, frame, size.rows, campaign.seed)
         for name, (dataset, frame) in stored.items()
     }
-    # One repetition of everything after another, so that stopping early leaves whole ones.
-    for repeat, (system, name) in product(range(size.repeats), cells):
-        file = folder / "cells" / system.name / name / f"{repeat}.json"
-        if file.is_file():
-            continue
-        if until is not None and time.time() + OVERRUN * size.max_time > until:
-            break
+    cancel = Event()
+
+    def run(repeat: int, system: System, name: str) -> Result:
         llm = campaign.models[system.model] if system.model else None
         if llm is not None and base_url is not None:
             llm = llm.model_copy(update={"base_url": base_url})
@@ -140,12 +132,73 @@ def run_campaign(
             llm=llm,
             backend=backend,
             broker=broker,
+            fits=fits,
+            cancel=cancel,
         )
-        result = _cell(job, name)
-        file.parent.mkdir(parents=True, exist_ok=True)
-        _write(file, result.model_dump_json(indent=2))
-        progress(result)
+        return _cell(job, name)
+
+    waiting = [
+        cell for cell in cells if not cell_file(folder, cell[1].name, cell[2], cell[0]).is_file()
+    ]
+    active: dict[Future[Result], str] = {}  # with the dataset of each
+    with ThreadPoolExecutor(at_once) as pool:
+        try:
+            while waiting or active:
+                for cell in [*waiting]:
+                    if until is not None and time.time() + OVERRUN * size.max_time > until:
+                        waiting.clear()
+                        break
+                    if len(active) == at_once:
+                        break
+                    if [*active.values()].count(cell[2]) < SAME_DATASET:
+                        waiting.remove(cell)
+                        active[pool.submit(run, *cell)] = cell[2]
+                for future in wait(active, return_when=FIRST_COMPLETED).done:
+                    del active[future]
+                    result = future.result()
+                    file = cell_file(folder, result.system, result.dataset, result.repeat)
+                    file.parent.mkdir(parents=True, exist_ok=True)
+                    write_file(file, result.model_dump_json(indent=2))
+                    progress(result)
+        except BaseException:
+            cancel.set()  # the others end soon, without a result
+            raise
     return folder
+
+
+def chosen(
+    campaign: Campaign,
+    profile: str,
+    systems: Collection[str] = (),
+    datasets: Collection[str] = (),
+    repeats: Collection[int] = (),
+) -> list[tuple[int, System, str]]:
+    """The cells asked for, one repetition of everything after another.
+
+    Stopping early thus leaves whole repetitions.
+    """
+    if profile not in campaign.profiles:
+        raise ValueError(f"unknown profile {profile!r}; use one of {', '.join(campaign.profiles)}")
+    if unknown := {*systems} - {s.name for s in campaign.systems}:
+        raise ValueError(f"unknown system: {', '.join(sorted(unknown))}")
+    if unknown := {*datasets} - {*campaign.datasets}:
+        raise ValueError(f"not in this campaign: {', '.join(sorted(unknown))}")
+    size = campaign.profiles[profile]
+    if skipped := {*systems} & {*size.skip}:
+        raise ValueError(f"profile {profile} skips {', '.join(sorted(skipped))}")
+    if beyond := {*repeats} - {*range(size.repeats)}:
+        raise ValueError(f"profile {profile} has no repeat {min(beyond)}; they start from 0")
+    return [
+        (repeat, system, name)
+        for repeat, (system, name) in product(range(size.repeats), campaign.cells(profile))
+        if (not systems or system.name in systems)
+        and (not datasets or name in datasets)
+        and (not repeats or repeat in repeats)
+    ]
+
+
+def cell_file(folder: Path, system: str, dataset: str, repeat: int) -> Path:
+    return folder / "cells" / system / dataset / f"{repeat}.json"
 
 
 def _cell(job: Job, name: str) -> Result:
@@ -194,7 +247,7 @@ def _versions() -> dict[str, str]:
     return found
 
 
-def _write(file: Path, text: str) -> None:
+def write_file(file: Path, text: str) -> None:
     """Replace a file at once, so that an interruption leaves no partial record."""
     partial = file.with_suffix(".partial")
     partial.write_text(text, encoding="utf-8")
