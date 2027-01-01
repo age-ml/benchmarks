@@ -3,10 +3,13 @@
 import json
 import time
 from pathlib import Path
+from threading import Event
 from typing import Any, ClassVar
 
 import pytest
 from ageml import api
+from ageml.domain import Failure
+from ageml.execution import LocalBackend
 from ageml.llm import Completion, LLMRequest, ProviderError
 from offline import MODELS, TINY, OfflineBroker, PretendContainer, runs_flaml, table
 from sklearn.cluster import KMeans
@@ -38,7 +41,7 @@ def go(what: Campaign, data: Path, tmp_path: Path, **options: Any) -> Path:
     return run_campaign(what, "short", data, tmp_path / "results", **options)
 
 
-@pytest.mark.parametrize("name", ["paper", "clustering", "prioritization", "turns"])
+@pytest.mark.parametrize("name", ["paper", "clustering", "prioritization", "turns", "tpe"])
 def test_packaged_campaigns_have_a_short_and_a_full_profile(name: str) -> None:
     found = load_campaign(name)
     assert {"short", "full"} <= set(found.profiles) <= {"short", "overnight", "full"}
@@ -374,3 +377,76 @@ def test_provenance_is_recorded(data: Path, tmp_path: Path) -> None:
     assert {"age-ml", "scikit-learn", "flaml"} <= set(provenance["packages"])
     assert len(provenance["library"]) == len(provenance["runner"]) == 64
     assert set(provenance["datasets"]) == {"wilt"} and provenance["image"] == "pretend"
+
+
+def test_strategies_are_compared_on_the_same_pipelines_and_ranges(
+    data: Path, tmp_path: Path
+) -> None:
+    packaged = load_campaign("tpe")
+    declared = campaign(
+        [s.model_dump(mode="json") for s in packaged.systems],
+        ["wilt", "auto_mpg"],
+        trials=8,
+        repeats=1,
+    )
+    folder = go(declared, data, tmp_path)
+    study = read(folder)
+    assert not [r.failure for r in study.results if r.failure]
+    for name in ("wilt", "auto_mpg"):
+        blind, learning = (
+            api.load_run(folder / "runs" / r.system / name / "0" / str(r.run))
+            for r in study.results
+            if r.dataset == name
+        )
+        assert blind.planning and learning.planning
+        assert len(blind.planning.plans) == 4
+        assert blind.planning.plans == learning.planning.plans
+        strategies = blind.request.search.strategy, learning.request.search.strategy
+        assert strategies == ("random", "tpe")
+    text = render(study)
+    assert "Compared with `random`" in text and "### Trials" in text and "RQ1" not in text
+
+
+def test_a_run_can_be_limited_to_some_repeats(data: Path, tmp_path: Path) -> None:
+    declared = campaign([{"name": "constant", "kind": "constant"}], ["wilt"])
+    done = read(go(declared, data, tmp_path, repeats=[1]))
+    assert [r.repeat for r in done.results] == [1]
+    with pytest.raises(ValueError, match="no repeat 2"):
+        go(declared, data, tmp_path, repeats=[2])
+
+
+def test_cells_can_share_a_cluster(data: Path, tmp_path: Path) -> None:
+    class Shared(LocalBackend):
+        cells: ClassVar[set[str]] = set()
+        most = 0
+
+        def execute(self, workspace: Path, seconds: float, cancel: Event) -> Any:
+            run = workspace.parents[1].name
+            self.cells.add(run)
+            Shared.most = max(Shared.most, len(self.cells))
+            return super().execute(workspace, seconds, cancel)
+
+    declared = campaign([{"name": "a", "kind": "age-ml"}], ["wilt", "auto_mpg"])
+    folder = go(declared, data, tmp_path, fits=Shared(), at_once=4)
+    alone = go(declared, data, tmp_path)
+    assert folder != alone  # where fits ran is part of a campaign's identity
+    assert Shared.most == 4
+    together, apart = read(folder).results, read(alone).results
+    assert [(r.validation, r.test) for r in together] == [(r.validation, r.test) for r in apart]
+
+
+def test_a_cluster_that_is_lost_leaves_no_result(data: Path, tmp_path: Path) -> None:
+    class Expired(LocalBackend):
+        stopped = "403 token expired"
+
+        def execute(self, workspace: Path, seconds: float, cancel: Event) -> Any:
+            cancel.set()
+            return Failure(kind="cancelled", message=self.stopped)
+
+    declared = campaign([{"name": "a", "kind": "age-ml"}], ["wilt", "auto_mpg"])
+    with pytest.raises(Unreachable):
+        go(declared, data, tmp_path, fits=Expired(), at_once=4)
+    (folder,) = (tmp_path / "results").iterdir()
+    assert not read(folder).results
+    fine = go(declared, data, tmp_path, fits=type("Expired", (LocalBackend,), {})(), at_once=4)
+    assert fine == folder and len(read(folder).results) == 4
