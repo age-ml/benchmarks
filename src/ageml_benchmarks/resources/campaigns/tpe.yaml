@@ -5,6 +5,7 @@
 name: tpe
 # Not 42: the missing values of california_housing follow from it, so all would be test rows.
 seed: 43
+resplit: true  # one partition would hide how much scores depend on the choice of rows
 datasets:
   [wilt, texture, madelon, har, adult, mnist_784, california_housing, ames_housing, auto_mpg]
 systems:

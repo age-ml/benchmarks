@@ -31,7 +31,8 @@ def render(study: Study) -> str:
         f"# Campaign `{study.campaign.name}`, profile `{study.profile_name}`",
         f"{len(study.results)} of {study.cells} cells have a result. Each dataset has {rows}; each "
         f"system gets {size.folds} folds, {size.trials} trials and {size.max_time:g} seconds, "
-        f"{size.repeats} times.",
+        f"{size.repeats} times"
+        f"{', each on a partition of its own' if study.campaign.resplit else ''}.",
     ]
     if size.rows:
         parts.append(

@@ -13,8 +13,9 @@ dataset, repetition) run one after another, each repetition of all systems befor
   change starts a new folder. The address of the model's server does not count.
 - **Protocol.** All systems get the same sampled rows, test rows and folds. The scores used for
   selection (`validation`) and the single final test (`test`) are kept apart.
-- **Seeds.** Partitions never change between repetitions. As in the paper, the other seeds change
-  only for systems without a language model.
+- **Seeds.** As in the paper, seeds change between repetitions only for systems without a language
+  model. Partitions stay the same too, unless a campaign says `resplit: true`, as those that
+  compare ways to search do: each repetition then has its own, which all systems share.
 - **Failures.** A failing system leaves a record with the reason and counts as zero in averages. If
   a model's server cannot be reached, the campaign stops instead, and the cell is not recorded.
 - **Clusters.** With `--nomad`, only fits go to the cluster; `--at-once` cells share its containers,

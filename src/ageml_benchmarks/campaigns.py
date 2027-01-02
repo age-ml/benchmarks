@@ -78,6 +78,7 @@ class Profile(Record):
 class Campaign(Record):
     name: Name
     seed: int = Field(ge=0)
+    resplit: bool = False  # give each repeat its own test rows and folds, the same for all systems
     datasets: tuple[str, ...] = Field(min_length=1)
     models: Mapping[str, LLM] = {}
     systems: tuple[System, ...] = Field(min_length=1)

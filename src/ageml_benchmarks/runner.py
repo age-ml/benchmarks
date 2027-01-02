@@ -127,7 +127,7 @@ def run_campaign(
             # As in the paper: when a language model writes, repetitions show its variability.
             # One that only advises is compared pairwise, so it needs the seeds of the others.
             seed=campaign.seed + (0 if llm and system.variant != "advised" else repeat),
-            split_seed=campaign.seed,
+            split_seed=campaign.seed + (repeat if campaign.resplit else 0),
             folder=folder / "runs" / system.name / name / str(repeat),
             llm=llm,
             backend=backend,
