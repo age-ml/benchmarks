@@ -394,7 +394,7 @@ def test_strategies_are_compared_on_the_same_pipelines_and_ranges(
     study = read(folder)
     assert not [r.failure for r in study.results if r.failure]
     for name in ("wilt", "auto_mpg"):
-        blind, learning, listing, sharing, racing = (
+        blind, learning, listing, sharing, racing, guided = (
             api.load_run(folder / "runs" / r.system / name / "0" / str(r.run))
             for r in study.results
             if r.dataset == name
@@ -404,14 +404,16 @@ def test_strategies_are_compared_on_the_same_pipelines_and_ranges(
         assert blind.planning.plans == learning.planning.plans
         assert len(listing.planning.plans) == 4
         strategies = [
-            run.request.search.strategy for run in (blind, learning, listing, sharing, racing)
+            run.request.search.strategy
+            for run in (blind, learning, listing, sharing, racing, guided)
         ]
-        assert strategies == ["random", "tpe", "grid", "tpe", "tpe"]
+        assert strategies == ["random", "tpe", "grid", "tpe", "tpe", "guided"]
         assert (learning.request.search.turns, sharing.request.search.turns) == (
             "equal",
             "adaptive",
         )
         assert learning.request.search.stop_after is None
+        assert guided.request.search.turns == "adaptive"
         assert racing.request.search.stop_after == 2  # not 5: there are only three folds
         assert sharing.planning and sharing.planning.plans == learning.planning.plans
     text = render(study)
