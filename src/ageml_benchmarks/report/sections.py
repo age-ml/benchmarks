@@ -48,8 +48,9 @@ def tuning(study: Study) -> list[str]:
         "## How to choose values",
         "All systems search the same pipelines and ranges, and get the same folds, trials, time "
         "and seeds. `random` ones draw values blindly; `tpe` ones learn from earlier scores, after "
-        "ten random trials of each pipeline. Where time ends before the trials, `Trials` below is "
-        "what each completed.",
+        "ten random trials of each pipeline; `grid` ones try every combination of a few values "
+        "spread evenly over each range, as many as fit the trials. Where time ends before the "
+        "trials, `Trials` below is what each completed.",
         *_compared(study),
         "### Trials",
         scores_table(study, study.systems, lambda r: r.evaluated),

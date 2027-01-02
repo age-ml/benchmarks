@@ -1,10 +1,11 @@
 """Specifications for a dataset, and the ways the paper's ablations change them."""
 
+import itertools
 import json
 from collections.abc import Mapping, Set
 from copy import deepcopy
 from dataclasses import dataclass
-from math import ceil
+from math import ceil, prod
 from typing import Any
 
 import pandas as pd
@@ -61,6 +62,11 @@ def compose(
     search = {**document["search"], "prioritizer": "none"}  # a model helps only where declared
     if strategy:
         search["strategy"] = strategy
+    if strategy == "grid":
+        model = document["steps"]["model"]
+        share = profile.trials // len(model["candidates"])
+        grids = {use: _grid(axes, share) for use, axes in model["candidates"].items()}
+        document["steps"]["model"] = {**model, "candidates": grids}
     kinds = {"numeric": dataset.numeric, "categorical": dataset.categorical}
     parts = document["pipeline"][0]["parallel"]
     return _without(
@@ -87,6 +93,43 @@ def compose(
             "execution": {"workers": profile.workers, "max_fit_time": profile.max_fit_time},
         },
     )
+
+
+def _grid(axes: Mapping[str, Any], most: int) -> dict[str, list[Any]]:
+    """The largest grid of at most `most` points, with about as many values for each range."""
+    counts = {name: 1 for name, domain in axes.items() if isinstance(domain, dict)}
+
+    def grid() -> dict[str, list[Any]]:
+        return {n: _spread(d, counts[n]) if n in counts else d for n, d in axes.items()}
+
+    growing = [*counts]
+    while growing:
+        name = min(growing, key=counts.__getitem__)
+        counts[name] += 1
+        found = grid()
+        if len(found[name]) < counts[name] or prod(map(len, found.values())) > most:
+            counts[name] -= 1
+            growing.remove(name)
+    return grid()
+
+
+def _spread(domain: Mapping[str, Any], count: int) -> list[Any]:
+    """The middles of `count` equal parts of a range, or all its integers if they are fewer."""
+    low, high = domain["low"], domain["high"]
+    whole = isinstance(low, int) and isinstance(high, int)
+    if whole:
+        count = min(count, high - low + 1)
+    for parts in itertools.count(count):  # more, where rounding makes some equal
+        shares = [(i + 0.5) / parts for i in range(parts)]
+        if domain.get("log"):
+            values = [low * (high / low) ** share for share in shares]
+        else:
+            values = [low + (high - low) * share for share in shares]
+        if not whole:
+            return values
+        if len(distinct := sorted({round(value) for value in values})) >= count:
+            return distinct[:count]
+    raise AssertionError
 
 
 def pin(draft: Draft, selection: Mapping[str, str | None]) -> Draft:

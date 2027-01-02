@@ -40,7 +40,7 @@ class System(Record):
         "few-plans",
         "adaptive",
     ] = "reference"
-    strategy: Literal["random", "tpe"] | None = None  # set: values are tuned within wide ranges
+    strategy: Literal["grid", "random", "tpe"] | None = None  # set: wide ranges are searched
     plans: int | None = Field(default=None, ge=1)  # None for as many as trials
     shortlist: int | None = Field(default=None, ge=1)  # preferred plans at most; None for usual
 

@@ -1,4 +1,5 @@
-# Does learning from earlier scores (TPE) find better values than drawing them at random?
+# Does learning from earlier scores (TPE) find better values than drawing them at random, or than
+# a grid of values spread evenly over the same ranges?
 # Reviewed templates write every pipeline. There is one pipeline for each of four models, so that
 # each gets a quarter of the trials: TPE's first ten for a pipeline are random.
 name: tpe
@@ -9,6 +10,7 @@ datasets:
 systems:
   - {name: random, kind: age-ml, strategy: random, plans: 4}  # the baseline comes first
   - {name: tpe, kind: age-ml, strategy: tpe, plans: 4}
+  - {name: grid, kind: age-ml, strategy: grid, plans: 4}
 profiles:
   short:
     {rows: 1000, repeats: 2, folds: 3, trials: 60, max_time: 4m, max_fit_time: 30s, workers: 7}
