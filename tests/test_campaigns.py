@@ -387,13 +387,14 @@ def test_strategies_are_compared_on_the_same_pipelines_and_ranges(
         [s.model_dump(mode="json") for s in packaged.systems],
         ["wilt", "auto_mpg"],
         trials=8,
+        folds=3,
         repeats=1,
     )
     folder = go(declared, data, tmp_path)
     study = read(folder)
     assert not [r.failure for r in study.results if r.failure]
     for name in ("wilt", "auto_mpg"):
-        blind, learning, listing, sharing = (
+        blind, learning, listing, sharing, racing = (
             api.load_run(folder / "runs" / r.system / name / "0" / str(r.run))
             for r in study.results
             if r.dataset == name
@@ -402,14 +403,19 @@ def test_strategies_are_compared_on_the_same_pipelines_and_ranges(
         assert len(blind.planning.plans) == 4
         assert blind.planning.plans == learning.planning.plans
         assert len(listing.planning.plans) == 4
-        strategies = [run.request.search.strategy for run in (blind, learning, listing, sharing)]
-        assert strategies == ["random", "tpe", "grid", "tpe"]
+        strategies = [
+            run.request.search.strategy for run in (blind, learning, listing, sharing, racing)
+        ]
+        assert strategies == ["random", "tpe", "grid", "tpe", "tpe"]
         assert (learning.request.search.turns, sharing.request.search.turns) == (
             "equal",
             "adaptive",
         )
+        assert learning.request.search.stop_after is None
+        assert racing.request.search.stop_after == 2  # not 5: there are only three folds
         assert sharing.planning and sharing.planning.plans == learning.planning.plans
     text = render(study)
+    assert all(r.evaluated == 8 for r in study.results if r.system == "tpe-early")
     assert "Compared with `random`" in text and "### Trials" in text and "RQ1" not in text
 
 
