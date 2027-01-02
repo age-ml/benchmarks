@@ -50,7 +50,8 @@ def tuning(study: Study) -> list[str]:
         "and seeds. `random` ones draw values blindly; `tpe` ones learn from earlier scores, after "
         "ten random trials of each pipeline; `grid` ones try every combination of a few values "
         "spread evenly over each range, as many as fit the trials. Where time ends before the "
-        "trials, `Trials` below is what each completed.",
+        "trials, `Trials` below is what each completed, counting those that `tpe-early` gave "
+        "up as clearly worse.",
         *_compared(study),
         "### Trials",
         scores_table(study, study.systems, lambda r: r.evaluated),

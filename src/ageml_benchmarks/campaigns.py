@@ -41,6 +41,8 @@ class System(Record):
         "adaptive",
     ] = "reference"
     strategy: Literal["grid", "random", "tpe"] | None = None  # set: wide ranges are searched
+    # Folds after which trials clearly worse than the best end, if there are more; None for never.
+    stop_after: int | None = Field(default=None, ge=2)
     plans: int | None = Field(default=None, ge=1)  # None for as many as trials
     shortlist: int | None = Field(default=None, ge=1)  # preferred plans at most; None for usual
 
@@ -50,7 +52,7 @@ class System(Record):
             raise ValueError(f"{self.name}: only age-ml has variants and plans")
         if self.strategy and self.variant not in ("reference", "adaptive"):
             raise ValueError(f"{self.name}: this variant has no choice of strategy")
-        if self.strategy and self.kind != "age-ml":
+        if (self.strategy or self.stop_after) and self.kind != "age-ml":
             raise ValueError(f"{self.name}: only age-ml has a choice of strategy")
         if self.kind not in ("age-ml", "mlzero") and self.model:
             raise ValueError(f"{self.name}: only age-ml and mlzero have models")

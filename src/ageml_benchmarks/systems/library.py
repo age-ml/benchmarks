@@ -26,6 +26,9 @@ def age_ml(job: Job) -> Outcome:
         draft = draft.changed(budget={**draft.document["budget"], "plans": plans})
     if variant == "adaptive":
         draft = draft.changed(search={**draft.document["search"], "turns": "adaptive"})
+    if job.system.stop_after is not None:
+        first = min(job.system.stop_after, job.profile.folds - 1)
+        draft = draft.changed(search={**draft.document["search"], "stop_after": first})
     journal = Journal(10)
     broker = None if job.llm is None else job.broker(job.llm)
     if variant == "poor":
@@ -137,7 +140,7 @@ def _read(job: Job, report: RunReport, violation: str | None) -> Outcome:
         validation=best.score if best else None,
         test=result.score if result else None,
         agreement=agreed,
-        evaluated=sum(c.status == "complete" for c in report.configurations),
+        evaluated=sum(c.status in ("complete", "stopped") for c in report.configurations),
         failed=len(failures) - late + refused,
         timed_out=late,
         violation=violation,
