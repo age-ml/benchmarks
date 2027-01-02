@@ -40,7 +40,9 @@ class System(Record):
         "few-plans",
         "adaptive",
     ] = "reference"
-    strategy: Literal["grid", "random", "tpe"] | None = None  # set: wide ranges are searched
+    strategy: Literal["grid", "random", "tpe", "guided"] | None = (
+        None  # set: wide ranges are searched
+    )
     # Folds after which trials clearly worse than the best end, if there are more; None for never.
     stop_after: int | None = Field(default=None, ge=2)
     plans: int | None = Field(default=None, ge=1)  # None for as many as trials

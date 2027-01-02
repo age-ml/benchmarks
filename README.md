@@ -19,7 +19,7 @@ uv run ageml-benchmarks run clustering                  # no language model
 uv run ageml-benchmarks run turns                       # do good plans deserve more trials?
 export AGEML_LLM_BASE_URL=http://localhost:11434        # Ollama with the campaign's two models
 uv run ageml-benchmarks run prioritization              # does a model pick better plans?
-uv run ageml-benchmarks run tpe                         # does TPE beat random search and a grid?
+uv run ageml-benchmarks run tpe                         # does TPE beat random search and a grid, and guided search TPE?
 uv run ageml-benchmarks run paper                       # --profile full for the real thing
 uv run ageml-benchmarks run turns --profile overnight --until "2027-01-31 08:00"
 uv run ageml-benchmarks report results/paper-short-ID   # rebuild the tables

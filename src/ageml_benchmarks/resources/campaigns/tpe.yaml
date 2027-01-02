@@ -16,6 +16,7 @@ systems:
   - {name: tpe-adaptive, kind: age-ml, variant: adaptive, strategy: tpe, plans: 4}
   # As tpe, but trials clearly worse than the best end after five of the ten folds.
   - {name: tpe-early, kind: age-ml, strategy: tpe, plans: 4, stop_after: 5}
+  - {name: guided, kind: age-ml, strategy: guided, plans: 4}  # both at once
 profiles:
   short:
     {rows: 1000, repeats: 2, folds: 3, trials: 60, max_time: 4m, max_fit_time: 30s, workers: 7}
