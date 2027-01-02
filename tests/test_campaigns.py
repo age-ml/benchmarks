@@ -408,6 +408,20 @@ def test_strategies_are_compared_on_the_same_pipelines_and_ranges(
     assert "Compared with `random`" in text and "### Trials" in text and "RQ1" not in text
 
 
+def test_repeats_can_have_partitions_of_their_own(data: Path, tmp_path: Path) -> None:
+    for name in ("prioritization", "turns", "tpe"):
+        assert load_campaign(name).resplit
+    assert not load_campaign("paper").resplit  # its repetitions share one
+    declared = campaign(
+        [{"name": "constant", "kind": "constant"}, {"name": "age-ml", "kind": "age-ml"}], ["wilt"]
+    )
+    study = read(go(declared.model_copy(update={"resplit": True}), data, tmp_path))
+    found = {(r.system, r.repeat): r.partition for r in study.results}
+    assert found["constant", 0] == found["age-ml", 0] != found["constant", 1]
+    assert found["constant", 1] == found["age-ml", 1]
+    assert "each on a partition of its own" in render(study)
+
+
 def test_a_run_can_be_limited_to_some_repeats(data: Path, tmp_path: Path) -> None:
     declared = campaign([{"name": "constant", "kind": "constant"}], ["wilt"])
     done = read(go(declared, data, tmp_path, repeats=[1]))
