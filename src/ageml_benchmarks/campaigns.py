@@ -48,8 +48,10 @@ class System(Record):
     def _consistent(self) -> "System":
         if self.kind != "age-ml" and (self.variant != "reference" or self.plans is not None):
             raise ValueError(f"{self.name}: only age-ml has variants and plans")
-        if self.strategy and (self.kind != "age-ml" or self.variant != "reference"):
-            raise ValueError(f"{self.name}: only age-ml's reference variant has a strategy")
+        if self.strategy and self.variant not in ("reference", "adaptive"):
+            raise ValueError(f"{self.name}: this variant has no choice of strategy")
+        if self.strategy and self.kind != "age-ml":
+            raise ValueError(f"{self.name}: only age-ml has a choice of strategy")
         if self.kind not in ("age-ml", "mlzero") and self.model:
             raise ValueError(f"{self.name}: only age-ml and mlzero have models")
         written = self.kind == "mlzero" or self.variant in ("no-csp", "no-repair", "advised")

@@ -12,6 +12,8 @@ systems:
   - {name: random, kind: age-ml, strategy: random, plans: 4}  # the baseline comes first
   - {name: tpe, kind: age-ml, strategy: tpe, plans: 4}
   - {name: grid, kind: age-ml, strategy: grid, plans: 4}
+  # As tpe, but pipelines that score well get more of the trials.
+  - {name: tpe-adaptive, kind: age-ml, variant: adaptive, strategy: tpe, plans: 4}
 profiles:
   short:
     {rows: 1000, repeats: 2, folds: 3, trials: 60, max_time: 4m, max_fit_time: 30s, workers: 7}
