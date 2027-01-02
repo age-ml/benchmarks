@@ -1,6 +1,7 @@
 """The specifications of the paper and their ablation variants."""
 
 from collections.abc import Mapping
+from math import prod
 from typing import Any
 
 import numpy as np
@@ -95,3 +96,25 @@ def test_pinning_selects_one_plan_and_reveals_violations() -> None:
     report = api.plan(data, broken.specification())
     assert not report.plans and "model-needs-normalization" in report.conflicting_rules
     assert len(api.plan(data, broken.unconstrained().specification()).plans) == 1
+
+
+def test_a_grid_lists_evenly_spread_values_within_its_share_of_the_trials() -> None:
+    ranges = compose(ALL, SHORT, 0, 0, "random").document["steps"]["model"]["candidates"]
+    size = SHORT.model_copy(update={"trials": 200})
+    draft = compose(ALL, size, 0, 0, "grid")
+    assert draft.specification().search.strategy == "grid"
+    grids = draft.document["steps"]["model"]["candidates"]
+    assert grids.keys() == ranges.keys()
+    for use, axes in grids.items():
+        assert 40 < prod(len(values) for values in axes.values()) <= 50
+        for name, values in axes.items():
+            assert len({*values}) == len(values)
+            if isinstance(domain := ranges[use][name], dict):
+                assert all(domain["low"] <= value <= domain["high"] for value in values)
+                assert {type(v) for v in values} == {type(domain["low"])}
+            else:
+                assert values == domain
+    boosting = grids["hist_gradient_boosting_regressor@1"]
+    assert [len(values) for values in boosting.values()] == [3, 2, 2, 2, 2]
+    assert boosting["l2_regularization"] == pytest.approx([10**-4.25, 10**-0.75])
+    assert grids["random_forest_regressor@1"]["max_depth"] == [8, 16, 26]

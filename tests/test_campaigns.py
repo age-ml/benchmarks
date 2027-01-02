@@ -393,16 +393,17 @@ def test_strategies_are_compared_on_the_same_pipelines_and_ranges(
     study = read(folder)
     assert not [r.failure for r in study.results if r.failure]
     for name in ("wilt", "auto_mpg"):
-        blind, learning = (
+        blind, learning, listing = (
             api.load_run(folder / "runs" / r.system / name / "0" / str(r.run))
             for r in study.results
             if r.dataset == name
         )
-        assert blind.planning and learning.planning
+        assert blind.planning and learning.planning and listing.planning
         assert len(blind.planning.plans) == 4
         assert blind.planning.plans == learning.planning.plans
-        strategies = blind.request.search.strategy, learning.request.search.strategy
-        assert strategies == ("random", "tpe")
+        assert len(listing.planning.plans) == 4
+        strategies = [run.request.search.strategy for run in (blind, learning, listing)]
+        assert strategies == ["random", "tpe", "grid"]
     text = render(study)
     assert "Compared with `random`" in text and "### Trials" in text and "RQ1" not in text
 
